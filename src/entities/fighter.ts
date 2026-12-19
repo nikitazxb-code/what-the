@@ -2,7 +2,7 @@ import { BALANCE } from '../config/balance';
 import { ENEMIES, GIANT } from '../config/enemies';
 import type { Side } from '../arena/ring';
 
-export type EnemyKind = 'banana' | 'match' | 'dumpling' | 'crumb';
+export type EnemyKind = 'banana' | 'match' | 'dumpling' | 'crumb' | 'sock' | 'pickle' | 'rubber' | 'roach';
 export type FighterKind = 'player' | EnemyKind;
 
 /**
@@ -16,6 +16,8 @@ export type FighterKind = 'player' | EnemyKind;
 export type FighterState = 'spawning' | 'active' | 'falling' | 'sinking' | 'down' | 'gone';
 
 export interface SpawnArc {
+  /** jump: arc from the water / floor; drop: falls from the sky. */
+  style: 'jump' | 'drop';
   fx: number;
   fy: number;
   fz: number;
@@ -56,6 +58,11 @@ export interface Fighter {
   radius: number;
   mass: number;
   speed: number;
+  /** Cached place on the rim (see RingFrame), refreshed at the start of every step. */
+  rd: number;
+  rt: number;
+  rnx: number;
+  rnz: number;
   power: number;
   softness: number;
   /** Multiplier on incoming wetness. */
@@ -84,7 +91,7 @@ export interface Fighter {
   dashHits: Set<number>;
   lastHitBy: number | null;
   spawn: SpawnArc | null;
-  ai: { peelTimer: number; wanderDir: number; panicT: number; panicCd: number; panicDir: number; turnT: number };
+  ai: { peelTimer: number; wanderDir: number; panicT: number; panicCd: number; panicDir: number; turnT: number; springCd: number; lunging: boolean };
 }
 
 let nextId = 1;
@@ -113,6 +120,10 @@ export function createFighter(kind: FighterKind, name: string, giant = false): F
     vy: 0,
     hop: 0,
     facing: 0,
+    rd: 0,
+    rt: 0,
+    rnx: 1,
+    rnz: 0,
     radius: s.radius * (g ? g.radius : 1),
     mass: s.mass * (g ? g.mass : 1),
     speed: s.speed * (g ? g.speed : 1),
@@ -146,6 +157,8 @@ export function createFighter(kind: FighterKind, name: string, giant = false): F
       panicCd: 2 + Math.random() * 3,
       panicDir: 0,
       turnT: 0,
+      springCd: 0,
+      lunging: false,
     },
   };
 }

@@ -37,6 +37,7 @@ body { font-family: 'Trebuchet MS', 'Arial Rounded MT Bold', 'Segoe UI', system-
 .banner.c4 { color: #ff5fd2; }
 .banner.intro { font-size: clamp(20px, 5vw, 44px); color: #ffe14d; white-space: normal; text-align: center; width: 90vw; }
 .banner.wave { color: #ffb23f; }
+.banner.event { color: #ff5fd2; top: 22%; font-size: clamp(24px, 6vw, 56px); white-space: normal; text-align: center; width: 92vw; }
 @keyframes banner {
   0% { opacity: 0; transform: translate(-50%, -50%) scale(0.2) rotate(-8deg); }
   20% { opacity: 1; transform: translate(-50%, -50%) scale(1.15) rotate(3deg); }

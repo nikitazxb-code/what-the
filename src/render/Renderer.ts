@@ -1,12 +1,26 @@
 import * as THREE from 'three';
-import { RING, edgeSide, surfaceSlope, surfaceY } from '../arena/ring';
+import { RING, edgeSide, newFrame, ringFrame, ringPos, surfaceSlope, surfaceY } from '../arena/ring';
 import { CAMERA } from '../config/camera';
 import type { World } from '../core/World';
 import type { Fighter } from '../entities/fighter';
 import { wrapAngle } from '../combat/combat';
 import { t } from '../i18n';
 import { Particles } from '../fx/Particles';
-import { buildBanana, buildCrumb, buildDumpling, buildMatch, buildPaperScrap, buildPeel, type CharParts } from './characters';
+import {
+  buildBanana,
+  buildCrumb,
+  buildDumpling,
+  buildMatch,
+  buildPaperScrap,
+  buildPeel,
+  buildPickle,
+  buildRoach,
+  buildRubber,
+  buildSock,
+  type CharParts,
+} from './characters';
+import { buildDuck, buildToilet, type ToiletView } from './toilet';
+import { outlined, toon } from './materials';
 
 const BUILDERS: Record<Fighter['kind'], () => CharParts> = {
   player: buildPaperScrap,
@@ -14,8 +28,18 @@ const BUILDERS: Record<Fighter['kind'], () => CharParts> = {
   match: buildMatch,
   dumpling: buildDumpling,
   crumb: buildCrumb,
+  sock: buildSock,
+  pickle: buildPickle,
+  rubber: buildRubber,
+  roach: buildRoach,
 };
-import { buildToilet, type ToiletView } from './toilet';
+
+interface DuckView {
+  duck: THREE.Group;
+  marker: THREE.Mesh;
+}
+
+const DISCO = [0xff5fd2, 0x5fe0ff, 0xffe14d, 0x7dff9b, 0xff8a1f];
 
 interface CharView extends CharParts {
   shadow: THREE.Mesh;
@@ -58,6 +82,20 @@ export class GameRenderer {
   private lastWorld: World | null = null;
   private readonly nrm = new THREE.Vector3();
   private readonly qTmp = new THREE.Quaternion();
+  private readonly frame = newFrame();
+  private readonly duckViews = new Map<number, DuckView>();
+  private readonly markerGeo = new THREE.RingGeometry(0.75, 1, 28);
+  private readonly markerMat = new THREE.MeshBasicMaterial({ color: 0xff3d6e, transparent: true, opacity: 0.8, depthWrite: false });
+  private readonly brush: THREE.Group;
+  private brushK = 0;
+  private readonly disco: THREE.Group;
+  private discoK = 0;
+  private soapK = 0;
+  private readonly hemi: THREE.HemisphereLight;
+  private readonly discoColor = new THREE.Color();
+  private punch = 0;
+  private dancing = false;
+  private zoomNow = 1;
   private readonly shadowGeo = new THREE.CircleGeometry(1, 20);
   private readonly shadowMat = new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.22, depthWrite: false });
   private readonly tmp = new THREE.Vector3();
@@ -69,7 +107,8 @@ export class GameRenderer {
     this.gl.setPixelRatio(Math.min(window.devicePixelRatio, 2));
     this.scene.background = new THREE.Color(0xbfe9ff);
 
-    this.scene.add(new THREE.HemisphereLight(0xffffff, 0x9ab8d0, 1.4));
+    this.hemi = new THREE.HemisphereLight(0xffffff, 0x9ab8d0, 1.4);
+    this.scene.add(this.hemi);
     const sun = new THREE.DirectionalLight(0xffffff, 2.2);
     sun.position.set(6, 14, 9);
     this.scene.add(sun);
@@ -78,6 +117,12 @@ export class GameRenderer {
 
     this.toilet = buildToilet(this.scene, t('lid.sign'));
     this.particles = new Particles(this.scene);
+    this.brush = buildBrush();
+    this.brush.visible = false;
+    this.scene.add(this.brush);
+    this.disco = buildDiscoBall();
+    this.disco.visible = false;
+    this.scene.add(this.disco);
     this.resize();
     window.addEventListener('resize', () => this.resize());
   }
@@ -108,21 +153,30 @@ export class GameRenderer {
   /** Swing the camera around the bowl after the player, always looking at the centre. */
   private followPlayer(world: World, dt: number): void {
     const p = world.player;
-    const pr = Math.hypot(p.x, p.z);
-    const known = pr > RING.R * 0.5;
-    if (known) this.ctrlAz = Math.atan2(p.z, p.x);
+    const fr = ringFrame(p.x, p.z, this.frame);
+    const known = Math.abs(fr.d) < RING.tube * 3;
+    const want = Math.atan2(p.z, p.x);
+    // Controls follow the rim normal under the player; the camera looks from behind the player at the centre.
+    if (known) this.ctrlAz = Math.atan2(fr.nz, fr.nx);
     if (world !== this.lastWorld) {
       this.lastWorld = world;
-      this.camAz = this.ctrlAz;
+      this.camAz = want;
     } else if (known && dt > 0) {
-      this.camAz = wrapAngle(this.camAz + wrapAngle(this.ctrlAz - this.camAz) * (1 - Math.exp(-CAMERA.follow * dt)));
+      this.camAz = wrapAngle(this.camAz + wrapAngle(want - this.camAz) * (1 - Math.exp(-CAMERA.follow * dt)));
+    }
+    this.punch = Math.max(0, this.punch - dt * 0.9);
+    const zoom = 1 + this.punch;
+    if (Math.abs(zoom - this.zoomNow) > 1e-4) {
+      this.zoomNow = zoom;
+      this.camera.zoom = zoom;
+      this.camera.updateProjectionMatrix();
     }
   }
 
   private placeCamera(shake: number): void {
     const cx = Math.cos(this.camAz);
     const cz = Math.sin(this.camAz);
-    const k = RING.R * CAMERA.lookShift;
+    const k = RING.B * CAMERA.lookShift;
     const jx = (Math.random() - 0.5) * shake;
     const jy = (Math.random() - 0.5) * shake;
     const jz = (Math.random() - 0.5) * shake;
@@ -145,6 +199,11 @@ export class GameRenderer {
     this.shake = Math.min(0.6, this.shake + amount);
   }
 
+  /** Quick zoom-in kick (flushes, big hits). */
+  addPunch(amount: number): void {
+    this.punch = Math.min(0.25, this.punch + amount);
+  }
+
   squash(id: number): void {
     const v = this.views.get(id);
     if (v) v.squash = 1;
@@ -153,6 +212,7 @@ export class GameRenderer {
   sync(world: World, alpha: number, dt: number): void {
     this.time += dt;
     this.followPlayer(world, dt);
+    this.dancing = world.event?.kind === 'dance';
     this.shake = Math.max(0, this.shake - dt * 2.5);
     this.placeCamera(this.shake * this.shake);
     const seen = new Set<number>();
@@ -179,7 +239,7 @@ export class GameRenderer {
       let m = this.peelViews.get(p.id);
       if (!m) {
         m = buildPeel();
-        m.position.set(p.x, surfaceY(Math.hypot(p.x, p.z)) + 0.02, p.z);
+        m.position.set(p.x, surfaceY(ringFrame(p.x, p.z, this.frame).d) + 0.02, p.z);
         m.rotation.y = Math.random() * 6;
         this.scene.add(m);
         this.peelViews.set(p.id, m);
@@ -194,8 +254,90 @@ export class GameRenderer {
       this.peelViews.delete(id);
     }
 
+    this.syncDucks(world);
+    this.syncHazards(world, dt);
     this.toilet.update(dt, this.time, this.camAz);
     this.particles.update(dt);
+  }
+
+  private syncDucks(world: World): void {
+    const seen = new Set<number>();
+    for (const d of world.ducks) {
+      seen.add(d.id);
+      let v = this.duckViews.get(d.id);
+      if (!v) {
+        const duck = buildDuck();
+        duck.scale.setScalar(1.6);
+        duck.rotation.y = Math.random() * 6;
+        const marker = new THREE.Mesh(this.markerGeo, this.markerMat);
+        marker.rotation.x = -Math.PI / 2;
+        const gy = surfaceY(ringFrame(d.x, d.z, this.frame).d);
+        marker.position.set(d.x, gy + 0.04, d.z);
+        this.scene.add(duck, marker);
+        v = { duck, marker };
+        this.duckViews.set(d.id, v);
+      }
+      v.duck.position.set(d.x, d.y, d.z);
+      v.duck.rotation.z = Math.sin(this.time * 9 + d.id) * 0.4;
+      const pulse = 1 + Math.sin(this.time * 18) * 0.12;
+      const grow = d.warn > 0 ? 0.6 : 1 + Math.min(1, -d.vy / 25) * 0.4;
+      v.marker.scale.setScalar(BALANCE_DUCK_R * grow * pulse);
+    }
+    for (const [id, v] of this.duckViews) {
+      if (seen.has(id)) continue;
+      this.scene.remove(v.duck, v.marker);
+      this.duckViews.delete(id);
+    }
+  }
+
+  private syncHazards(world: World, dt: number): void {
+    const ease = 1 - Math.exp(-6 * dt);
+    const ev = world.event?.kind;
+
+    // Giant toilet brush sweeping the rim.
+    const b = world.brush;
+    this.brushK += ((b ? 1 : 0) - this.brushK) * ease;
+    this.brush.visible = this.brushK > 0.02;
+    if (b) this.brush.userData.t = b.t;
+    if (this.brush.visible) {
+      const tb = this.brush.userData.t as number;
+      const p = ringPos(tb, 0);
+      const fr = ringFrame(p.x, p.z, this.frame);
+      this.brush.position.set(p.x, 0, p.z);
+      // Head across the walkway, handle leaning outward.
+      this.brush.rotation.set(0, Math.atan2(-fr.nz, fr.nx), 0);
+      const head = this.brush.children[0];
+      head.rotation.x += dt * 14 * (b ? b.dir : 1);
+      this.brush.scale.setScalar(this.brushK);
+    }
+
+    // Disco party.
+    this.discoK += ((ev === 'dance' ? 1 : 0) - this.discoK) * ease;
+    this.disco.visible = this.discoK > 0.02;
+    if (this.disco.visible) {
+      this.disco.position.y = 14 - this.discoK * 5;
+      this.disco.rotation.y += dt * 2;
+      this.disco.scale.setScalar(this.discoK);
+      const c = DISCO[Math.floor(this.time * 4) % DISCO.length];
+      this.discoColor.set(c);
+      this.hemi.color.set(0xffffff).lerp(this.discoColor, 0.55 * this.discoK);
+      if (Math.random() < dt * 30) {
+        const a = Math.random() * Math.PI * 2;
+        const q = ringPos(a, (Math.random() - 0.5) * 3);
+        this.particles.burst(q.x, 6, q.z, 2, DISCO[Math.floor(Math.random() * DISCO.length)], { speed: 1.5, up: 1, size: 0.1, life: 1.2, grav: 4 });
+      }
+    } else {
+      this.hemi.color.set(0xffffff);
+    }
+
+    // Soapy rim: tint + bubbles.
+    this.soapK += ((ev === 'soap' ? 1 : 0) - this.soapK) * ease;
+    this.toilet.setSoap(this.soapK);
+    if (this.soapK > 0.3 && Math.random() < dt * 25) {
+      const a = Math.random() * Math.PI * 2;
+      const q = ringPos(a, (Math.random() - 0.5) * 3.6);
+      this.particles.burst(q.x, 0.2, q.z, 1, 0xe8f8ff, { speed: 0.3, up: 1.6, size: 0.16, life: 1.4, grav: -0.5 });
+    }
   }
 
   render(): void {
@@ -250,9 +392,9 @@ export class GameRenderer {
     const velX = active ? f.mx + f.vx : 0;
     const velZ = active ? f.mz + f.vz : 0;
     const speed = Math.hypot(velX, velZ);
-    const r = Math.hypot(x, z);
-    const onRim = (active || f.state === 'spawning') && edgeSide(r) === null;
-    const groundY = onRim ? surfaceY(r) : y;
+    const fr = ringFrame(x, z, this.frame);
+    const onRim = (active || f.state === 'spawning') && edgeSide(fr.d) === null;
+    const groundY = onRim ? surfaceY(fr.d) : y;
     const airH = onRim ? y - groundY : 0;
     if (live) {
       const vyNow = (y - v.lastY) / dt;
@@ -298,10 +440,10 @@ export class GameRenderer {
     let pitch = v.lean;
     if (f.state === 'down') pitch = -Math.PI / 2;
     g.rotation.set(pitch, v.yaw, v.roll, 'YXZ');
-    if (onRim && active && r > 1e-4) {
+    if (onRim && active) {
       // Stand perpendicular-ish to the curved porcelain.
-      const sl = surfaceSlope(r) * 0.75;
-      this.nrm.set((-sl * x) / r, 1, (-sl * z) / r).normalize();
+      const sl = surfaceSlope(fr.d) * 0.75;
+      this.nrm.set(-sl * fr.nx, 1, -sl * fr.nz).normalize();
       this.qTmp.setFromUnitVectors(UP, this.nrm);
       g.quaternion.premultiply(this.qTmp);
     }
@@ -339,7 +481,16 @@ export class GameRenderer {
       v.body.rotation.x = 0.4;
       v.armL.rotation.x = v.armR.rotation.x = 1.4;
     }
-    if (f.stun > 0 && active) {
+    if (this.dancing && active && f.kind !== 'player') {
+      // Party! Arms up, hips going.
+      const beat = t * 9 + f.id;
+      v.body.position.y = v.bodyY + Math.abs(Math.sin(beat)) * 0.18;
+      v.body.rotation.set(0, Math.sin(beat * 0.5) * 0.6, Math.sin(beat) * 0.25);
+      v.armL.rotation.set(Math.sin(beat) * 0.3, 0, -2.6 + Math.sin(beat) * 0.4);
+      v.armR.rotation.set(-Math.sin(beat) * 0.3, 0, 2.6 - Math.cos(beat) * 0.4);
+      v.legL.rotation.x = Math.max(0, Math.sin(beat)) * 0.7;
+      v.legR.rotation.x = Math.max(0, -Math.sin(beat)) * 0.7;
+    } else if (f.stun > 0 && active) {
       v.body.rotation.z = Math.sin(t * 30) * 0.25;
     }
     if (airborne && !active) {
@@ -406,6 +557,48 @@ export class GameRenderer {
       }
     }
   }
+}
+
+const BALANCE_DUCK_R = 1.7;
+
+/** Giant toilet brush: a spinning bristle head (child 0) on a long handle leaning outward. */
+function buildBrush(): THREE.Group {
+  const g = new THREE.Group();
+  const head = new THREE.Group();
+  head.position.y = 0.9;
+  const core = outlined(new THREE.CylinderGeometry(0.35, 0.35, 3.6, 12), toon(0x2f7fd6), 0.03);
+  core.rotation.z = Math.PI / 2;
+  head.add(core);
+  const bristle = new THREE.ConeGeometry(0.16, 0.95, 5);
+  const bMat = toon(0x5fe0ff);
+  for (let i = 0; i < 9; i++) {
+    for (let k = 0; k < 8; k++) {
+      const a = (k / 8) * Math.PI * 2 + i * 0.4;
+      const c = new THREE.Mesh(bristle, bMat);
+      c.position.set(-1.6 + i * 0.4, Math.cos(a) * 0.65, Math.sin(a) * 0.65);
+      c.rotation.x = a - Math.PI / 2;
+      head.add(c);
+    }
+  }
+  g.add(head);
+  const handle = outlined(new THREE.CylinderGeometry(0.2, 0.2, 9, 10), toon(0xff6fa8), 0.03);
+  handle.position.set(2.4, 5, 0);
+  handle.rotation.z = -0.55;
+  g.add(handle);
+  const knob = outlined(new THREE.SphereGeometry(0.45, 12, 10), toon(0xff6fa8), 0.03);
+  knob.position.set(4.9, 8.8, 0);
+  g.add(knob);
+  return g;
+}
+
+function buildDiscoBall(): THREE.Group {
+  const g = new THREE.Group();
+  const ball = new THREE.Mesh(new THREE.IcosahedronGeometry(1.6, 1), new THREE.MeshPhongMaterial({ color: 0xdfe8f5, flatShading: true, shininess: 120, specular: 0xffffff }));
+  g.add(ball);
+  const string = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.04, 20, 4), new THREE.MeshBasicMaterial({ color: 0x1d1424 }));
+  string.position.y = 11;
+  g.add(string);
+  return g;
 }
 
 function clamp(v: number, lo: number, hi: number): number {

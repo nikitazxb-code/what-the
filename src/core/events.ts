@@ -9,14 +9,21 @@ export interface Peel {
   owner: number;
 }
 
+export type ArenaEventKind = 'duckRain' | 'soap' | 'autoFlush' | 'brush' | 'dance';
+
 export type GameEvents = {
   swing: { fighter: Fighter };
   windup: { fighter: Fighter };
-  hit: { attacker: Fighter; target: Fighter; strength: number; crit: boolean };
+  /** attacker is null for arena hazards (ducks, the brush). */
+  hit: { attacker: Fighter | null; target: Fighter; strength: number; crit: boolean };
   panic: { fighter: Fighter };
   dash: { fighter: Fighter };
+  lunge: { fighter: Fighter };
+  spring: { fighter: Fighter };
   spawn: { fighter: Fighter };
   landed: { fighter: Fighter };
+  /** Someone landed from the sky and shoved the neighbours. */
+  stomp: { fighter: Fighter };
   fell: { fighter: Fighter; side: Side };
   flush: { fighter: Fighter; combo: number; coins: number };
   knockout: { fighter: Fighter; coins: number };
@@ -26,6 +33,9 @@ export type GameEvents = {
   slip: { fighter: Fighter };
   playerFell: { side: Side; lives: number };
   wave: { index: number; total: number };
+  arenaEvent: { kind: ArenaEventKind };
+  arenaEventEnd: { kind: ArenaEventKind };
+  duckLand: { x: number; y: number; z: number };
   win: Record<string, never>;
   lose: Record<string, never>;
 };

@@ -1,4 +1,5 @@
 import { BALANCE } from '../config/balance';
+import { ENEMIES } from '../config/enemies';
 import type { EnemyKind } from '../entities/fighter';
 
 export interface SpawnDef {
@@ -21,45 +22,53 @@ export interface LevelDef {
   flushGoal: number;
 }
 
-const b: SpawnDef = { kind: 'banana' };
-const m: SpawnDef = { kind: 'match' };
-const d: SpawnDef = { kind: 'dumpling' };
-const c: SpawnDef = { kind: 'crumb' };
-const B: SpawnDef = { kind: 'banana', giant: true };
-const D: SpawnDef = { kind: 'dumpling', giant: true };
+/** Number of intro lines in the i18n files (level.1 … level.N), cycled. */
+const INTRO_LINES = 10;
 
-const w = (interval: number, ...enemies: SpawnDef[]): WaveDef => ({ enemies, interval });
+const KINDS = Object.keys(ENEMIES) as EnemyKind[];
 
-/** Hand-made campaign. Every 5th level ends with a giant (a real boss comes in M2). */
-export const LEVELS: LevelDef[] = [
-  { id: 1, introKey: 'level.1', flushGoal: 3, waves: [w(0.8, b, b), w(0.7, b, b, b), w(0.6, b, b, b, b)] },
-  { id: 2, introKey: 'level.2', flushGoal: 4, waves: [w(0.7, b, c), w(0.6, c, c, b), w(0.5, b, b, c, c)] },
-  { id: 3, introKey: 'level.3', flushGoal: 4, waves: [w(0.8, m, m), w(0.7, b, m, b), w(0.6, m, m, c, b)] },
-  { id: 4, introKey: 'level.4', flushGoal: 5, waves: [w(0.8, d), w(0.7, b, b, d), w(0.6, d, m, c, b)] },
-  { id: 5, introKey: 'level.5', flushGoal: 5, waves: [w(0.6, b, b, b), w(0.5, c, c, m, m), w(0.8, B, b, b)] },
-  { id: 6, introKey: 'level.6', flushGoal: 6, waves: [w(0.6, b, m, c, d), w(0.5, m, m, b, b), w(0.5, d, d, c, c, b)] },
-  { id: 7, introKey: 'level.7', flushGoal: 7, waves: [w(0.35, c, c, c, c, c), w(0.4, c, c, c, c, d), w(0.35, c, c, c, c, c, m)] },
-  { id: 8, introKey: 'level.8', flushGoal: 7, waves: [w(0.5, m, m, m, b), w(0.5, d, b, b, m, c), w(0.45, m, m, d, d, b, c)] },
-  { id: 9, introKey: 'level.9', flushGoal: 7, waves: [w(0.8, d, d), w(0.7, d, d, b, c), w(0.6, d, d, d, m, m)] },
-  { id: 10, introKey: 'level.10', flushGoal: 8, waves: [w(0.5, b, m, c, d), w(0.5, d, d, m, m, c), w(1.0, D, B, c, c)] },
-];
+/** Small deterministic RNG so a level number always gives the same level. */
+function seeded(seed: number): () => number {
+  let a = seed >>> 0;
+  return () => {
+    a = (a + 0x6d2b79f5) >>> 0;
+    let t = a;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
 
-const POOL: SpawnDef[] = [b, b, m, d, c, c];
-
-/** Level n: the campaign, then endless generated levels that keep growing. */
-export function getLevel(n: number, rng: () => number = Math.random): LevelDef {
-  if (n <= LEVELS.length) return LEVELS[n - 1];
-  const extra = n - LEVELS.length;
-  const waves: WaveDef[] = [];
-  const count = 3 + Math.floor(extra / 5);
-  for (let i = 0; i < count; i++) {
-    const size = Math.min(9, 4 + Math.floor(extra / 3) + i);
-    const enemies: SpawnDef[] = [];
-    for (let k = 0; k < size; k++) enemies.push(POOL[Math.floor(rng() * POOL.length)]);
-    if (i === count - 1 && n % 5 === 0) enemies.unshift(rng() < 0.5 ? B : D);
-    waves.push({ enemies, interval: Math.max(0.3, 0.6 - extra * 0.01) });
+function pick(rng: () => number): EnemyKind {
+  let total = 0;
+  for (const k of KINDS) total += ENEMIES[k].weight;
+  let r = rng() * total;
+  for (const k of KINDS) {
+    r -= ENEMIES[k].weight;
+    if (r < 0) return k;
   }
-  return { id: n, introKey: 'level.endless', waves, flushGoal: Math.min(15, 8 + Math.floor(extra / 2)) };
+  return KINDS[0];
+}
+
+/**
+ * Level n. Every kind of enemy shows up from level 1 (a mixed crowd is more fun than a lesson);
+ * levels grow in waves, crowd size and spawn rate. Every 3rd level ends with a giant, every 5th with two.
+ */
+export function getLevel(n: number, rng?: () => number): LevelDef {
+  const r = rng ?? seeded(n * 7919 + 17);
+  const waveCount = Math.min(6, 3 + Math.floor((n - 1) / 3));
+  const waves: WaveDef[] = [];
+  for (let i = 0; i < waveCount; i++) {
+    const size = Math.min(12, 4 + Math.floor(n / 2) + i);
+    const enemies: SpawnDef[] = [];
+    for (let k = 0; k < size; k++) enemies.push({ kind: pick(r) });
+    if (i === waveCount - 1) {
+      if (n % 3 === 0) enemies.push({ kind: pick(r), giant: true });
+      if (n % 5 === 0) enemies.push({ kind: pick(r), giant: true });
+    }
+    waves.push({ enemies, interval: Math.max(0.2, 0.42 - n * 0.008 - i * 0.02) });
+  }
+  return { id: n, introKey: `level.${((n - 1) % INTRO_LINES) + 1}`, waves, flushGoal: Math.min(20, 4 + n) };
 }
 
 export function levelReward(n: number): number {

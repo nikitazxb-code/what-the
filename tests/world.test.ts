@@ -1,28 +1,49 @@
 import { describe, expect, it } from 'vitest';
-import { RING, edgeSide, surfaceSlope, surfaceY } from '../src/arena/ring';
+import { RING, edgeSide, ringFrame, ringPoint, ringPos, surfaceSlope, surfaceY } from '../src/arena/ring';
 import { knockback } from '../src/combat/combat';
 import { EventBus } from '../src/core/EventBus';
 import type { GameEvents } from '../src/core/events';
 import { NO_INPUT, World } from '../src/core/World';
-import { LEVELS } from '../src/levels/levels';
+import { getLevel } from '../src/levels/levels';
 
 const STEP = 1 / 60;
 
 function makeWorld() {
   const bus = new EventBus<GameEvents>();
-  const world = new World(LEVELS[0], bus, { rng: () => 0.5 });
+  const world = new World(getLevel(1), bus, { rng: () => 0.5, noEvents: true });
   return { bus, world };
 }
 
-describe('ring', () => {
-  it('detects edges', () => {
-    expect(edgeSide(RING.R)).toBeNull();
-    expect(edgeSide(RING.R - RING.halfWidth - 0.01)).toBe('in');
-    expect(edgeSide(RING.R + RING.halfWidth + 0.01)).toBe('out');
+function run(world: World, seconds: number) {
+  for (let i = 0; i < seconds * 60; i++) world.step(STEP, NO_INPUT);
+}
+
+describe('ring (oval)', () => {
+  it('is an oval, not a circle', () => {
+    expect(RING.A).toBeGreaterThan(RING.B * 1.15);
   });
-  it('rim top is at y = 0', () => {
-    expect(surfaceY(RING.R)).toBeCloseTo(0);
-    expect(surfaceY(RING.R + 0.9)).toBeLessThan(0);
+  it('projects points onto the centre line', () => {
+    for (const t of [0, 0.4, 1.3, 2.5, -2.2]) {
+      const p = ringPoint(t);
+      const f = ringFrame(p.x, p.z);
+      expect(f.d).toBeCloseTo(0, 3);
+      expect(f.cx).toBeCloseTo(p.x, 3);
+      const q = ringPos(t, 0.9);
+      expect(ringFrame(q.x, q.z).d).toBeCloseTo(0.9, 3);
+      const r = ringPos(t, -1.2);
+      expect(ringFrame(r.x, r.z).d).toBeCloseTo(-1.2, 3);
+    }
+  });
+  it('detects edges by offset', () => {
+    expect(edgeSide(0)).toBeNull();
+    expect(edgeSide(-RING.halfWidth - 0.01)).toBe('in');
+    expect(edgeSide(RING.halfWidth + 0.01)).toBe('out');
+  });
+  it('walkway top is at y = 0 and curves down', () => {
+    expect(surfaceY(0)).toBeCloseTo(0);
+    expect(surfaceY(RING.halfWidth)).toBeLessThan(0);
+    expect(surfaceSlope(0)).toBeCloseTo(0);
+    expect(surfaceSlope(1)).toBeLessThan(0);
   });
 });
 
@@ -39,8 +60,8 @@ describe('world', () => {
     bus.on('flush', (e) => flushes.push(e.coins));
     const e = world.spawnEnemy('banana', { angle: Math.PI, instant: true });
     e.stun = 10;
-    e.vx = 12; // angle π → pushing +x points to the centre
-    for (let i = 0; i < 180; i++) world.step(STEP, NO_INPUT);
+    e.vx = 14; // at the back end (-A, 0): +x points to the centre
+    run(world, 3);
     expect(flushes).toEqual([20]);
     expect(world.flushes).toBe(1);
   });
@@ -51,22 +72,37 @@ describe('world', () => {
     bus.on('knockout', () => ko++);
     const e = world.spawnEnemy('banana', { angle: Math.PI, instant: true });
     e.stun = 10;
-    e.vx = -12;
-    for (let i = 0; i < 60; i++) world.step(STEP, NO_INPUT);
+    e.vx = -14;
+    run(world, 1);
     expect(ko).toBe(1);
     expect(world.coins).toBe(10);
+  });
+
+  it('the pickle is worth triple', () => {
+    const { world } = makeWorld();
+    const e = world.spawnEnemy('pickle', { angle: Math.PI, instant: true });
+    e.vx = -14;
+    run(world, 1);
+    expect(world.coins).toBe(30);
   });
 
   it('player falling outside loses a life and respawns', () => {
     const { world } = makeWorld();
     const p = world.player;
-    const r = Math.hypot(p.x, p.z);
-    p.vx = (p.x / r) * 15;
-    p.vz = (p.z / r) * 15;
-    for (let i = 0; i < 300; i++) world.step(STEP, NO_INPUT);
+    p.vx = 15; // starts at the front end (A, 0)
+    run(world, 5);
     expect(world.lives).toBe(2);
     expect(p.state).toBe('active');
-    expect(edgeSide(Math.hypot(p.x, p.z))).toBeNull();
+    expect(edgeSide(ringFrame(p.x, p.z).d)).toBeNull();
+  });
+
+  it('the lip stops a fighter walking off the edge', () => {
+    const { world } = makeWorld();
+    const p = world.player;
+    for (let i = 0; i < 180; i++) world.step(STEP, { mx: 1, mz: 0, attack: false, dash: false });
+    expect(world.lives).toBe(3);
+    expect(p.state).toBe('active');
+    expect(ringFrame(p.x, p.z).d).toBeCloseTo(RING.halfWidth, 2);
   });
 });
 
@@ -74,8 +110,7 @@ describe('physics', () => {
   it('movement has inertia: speed ramps up instead of snapping', () => {
     const { world } = makeWorld();
     const p = world.player;
-    // Run along the rim (tangent at the start angle π/4).
-    const input = { mx: -Math.SQRT1_2, mz: Math.SQRT1_2, attack: false, dash: false };
+    const input = { mx: 0, mz: 1, attack: false, dash: false };
     world.step(STEP, input);
     expect(Math.hypot(p.mx, p.mz)).toBeGreaterThan(0);
     expect(Math.hypot(p.mx, p.mz)).toBeLessThan(p.speed * 0.5);
@@ -83,47 +118,118 @@ describe('physics', () => {
     expect(Math.hypot(p.mx, p.mz)).toBeGreaterThan(p.speed * 0.95);
   });
 
-  it('holding "along the rim" circles it without drifting off', () => {
-    const { world } = makeWorld();
+  it('holding "along the rim" circles the oval without drifting off', () => {
+    // A level that never ends: the second pickle waits forever.
+    const endless = { id: 1, introKey: '', flushGoal: 1, waves: [{ enemies: [{ kind: 'pickle' as const }, { kind: 'pickle' as const }], interval: 999 }] };
+    const world = new World(endless, new EventBus<GameEvents>(), { rng: () => 0.5, noEvents: true });
     const p = world.player;
-    let a = Math.atan2(p.z, p.x);
-    for (let i = 0; i < 60 * 12; i++) {
+    let a = 0;
+    let travelled = 0;
+    let prevT = ringFrame(p.x, p.z).t;
+    for (let i = 0; i < 60 * 15; i++) {
       // Like the game: the direction is rebuilt once per (30 fps) frame, so it is a step stale.
-      if (i % 2 === 0) a = Math.atan2(p.z, p.x);
+      if (i % 2 === 0) {
+        const f = ringFrame(p.x, p.z);
+        a = Math.atan2(f.nz, f.nx);
+      }
       world.step(STEP, { mx: -Math.sin(a), mz: Math.cos(a), attack: false, dash: false, basisAngle: a });
       world.fighters = [p]; // no enemies to bump into
+      const t = ringFrame(p.x, p.z).t;
+      travelled += Math.abs(Math.atan2(Math.sin(t - prevT), Math.cos(t - prevT)));
+      prevT = t;
     }
     expect(world.lives).toBe(3);
-    expect(Math.abs(Math.hypot(p.x, p.z) - RING.R)).toBeLessThan(0.05);
+    expect(Math.abs(ringFrame(p.x, p.z).d)).toBeLessThan(0.1);
+    // And it really went around: more than a full lap.
+    expect(travelled).toBeGreaterThan(Math.PI * 2);
   });
 
   it('the curved rim rolls a standing fighter toward the nearer edge', () => {
     const { world } = makeWorld();
     const e = world.spawnEnemy('banana', { angle: Math.PI, instant: true });
     e.stun = 10;
-    e.x = e.px = -(RING.R + 0.6);
-    for (let i = 0; i < 30; i++) world.step(STEP, NO_INPUT);
-    expect(-e.x).toBeGreaterThan(RING.R + 0.6);
-    expect(surfaceSlope(RING.R)).toBeCloseTo(0);
-    expect(surfaceSlope(RING.R + 1)).toBeLessThan(0);
+    e.x = e.px = -(RING.A + 0.8);
+    run(world, 0.5);
+    expect(ringFrame(e.x, e.z).d).toBeGreaterThan(0.8);
   });
 
   it('a flying fighter passes momentum to the one it hits', () => {
     const { world } = makeWorld();
     const a = world.spawnEnemy('banana', { angle: Math.PI, instant: true });
-    const b = world.spawnEnemy('banana', { angle: Math.PI - 0.15, instant: true });
+    const b = world.spawnEnemy('banana', { angle: Math.PI - 0.12, instant: true });
     a.stun = b.stun = 10;
-    const tx = -Math.sin(Math.PI);
-    const tz = Math.cos(Math.PI);
-    // Throw a along the rim toward b.
-    a.vx = -tx * 8;
-    a.vz = -tz * 8;
+    const dx = b.x - a.x;
+    const dz = b.z - a.z;
+    const l = Math.hypot(dx, dz);
+    a.vx = (dx / l) * 9;
+    a.vz = (dz / l) * 9;
     let maxB = 0;
     for (let i = 0; i < 20; i++) {
       world.step(STEP, NO_INPUT);
       maxB = Math.max(maxB, Math.hypot(b.vx, b.vz));
     }
     expect(maxB).toBeGreaterThan(2);
+  });
+
+  it('enemies dropping from the sky land and shove neighbours', () => {
+    const { bus, world } = makeWorld();
+    let stomps = 0;
+    bus.on('stomp', () => stomps++);
+    const e = world.spawnEnemy('dumpling', { angle: 2, style: 'sky' });
+    run(world, 1.2);
+    expect(stomps).toBe(1);
+    expect(e.state).toBe('active');
+  });
+});
+
+describe('arena events', () => {
+  it('auto-flush sucks enemies on the inner half into the bowl', () => {
+    const { world } = makeWorld();
+    const e = world.spawnEnemy('banana', { angle: Math.PI, instant: true });
+    const q = ringPos(Math.PI, -0.6);
+    e.x = e.px = q.x;
+    e.z = e.pz = q.z;
+    e.stun = 10;
+    world.startEvent('autoFlush');
+    run(world, 4);
+    expect(world.flushes).toBe(1);
+  });
+
+  it('duck rain drops ducks that land', () => {
+    const { bus, world } = makeWorld();
+    let landed = 0;
+    bus.on('duckLand', () => landed++);
+    world.spawnEnemy('banana', { angle: 2, instant: true });
+    world.startEvent('duckRain');
+    run(world, 7);
+    expect(landed).toBeGreaterThan(5);
+    expect(world.ducks.length).toBe(0);
+  });
+
+  it('the giant brush sweeps everyone on the rim', () => {
+    const { bus, world } = makeWorld();
+    const hit = new Set<number>();
+    bus.on('hit', (h) => {
+      if (!h.attacker) hit.add(h.target.id);
+    });
+    const e = world.spawnEnemy('dumpling', { angle: 1.5, instant: true });
+    e.stun = 10;
+    world.startEvent('brush');
+    run(world, 6);
+    expect(hit.has(e.id)).toBe(true);
+    expect(world.event).toBeNull();
+  });
+
+  it('during the disco enemies dance instead of attacking', () => {
+    const { world } = makeWorld();
+    const p = world.player;
+    const e = world.spawnEnemy('crumb', { angle: 0.12, instant: true });
+    world.startEvent('dance');
+    for (let i = 0; i < 120; i++) {
+      world.step(STEP, NO_INPUT);
+      expect(e.windupT).toBe(0);
+    }
+    expect(p.wetness).toBe(0);
   });
 });
 
@@ -143,7 +249,7 @@ describe('progression', () => {
     const { computePlayerStats, defaultStatLevels } = await import('../src/progression/stats');
     const bus = new EventBus<GameEvents>();
     const stats = computePlayerStats({ ...defaultStatLevels(), strength: 21 });
-    const world = new World(LEVELS[0], bus, { rng: () => 0.99, player: stats });
+    const world = new World(getLevel(1), bus, { rng: () => 0.99, player: stats });
     expect(world.player.power).toBeCloseTo(2.6);
   });
 
@@ -157,19 +263,20 @@ describe('progression', () => {
     expect(s.stars['1']).toBe(3);
   });
 
-  it('levels: 10 hand-made, then endless', async () => {
-    const { getLevel } = await import('../src/levels/levels');
-    expect(getLevel(10).id).toBe(10);
-    const l = getLevel(15, () => 0.1);
-    expect(l.id).toBe(15);
-    expect(l.waves.length).toBeGreaterThanOrEqual(3);
-    expect(l.waves.at(-1)!.enemies.some((e) => e.giant)).toBe(true);
+  it('levels mix every kind of enemy from the start and are deterministic', () => {
+    const kinds = new Set<string>();
+    for (let n = 1; n <= 3; n++) for (const w of getLevel(n).waves) for (const e of w.enemies) kinds.add(e.kind);
+    expect(kinds.size).toBeGreaterThanOrEqual(6);
+    expect(getLevel(4)).toEqual(getLevel(4));
+    expect(getLevel(1).waves.length).toBeGreaterThanOrEqual(3);
+    expect(getLevel(5).waves.at(-1)!.enemies.some((e) => e.giant)).toBe(true);
+    expect(getLevel(40).waves.length).toBeLessThanOrEqual(6);
   });
 
   it('stars: win, no lives lost, flush goal', () => {
     const { world } = makeWorld();
     world.state = 'won';
-    world.flushes = 3;
+    world.flushes = world.level.flushGoal;
     expect(world.stars).toBe(3);
     world.livesLost = 1;
     expect(world.stars).toBe(2);

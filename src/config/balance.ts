@@ -1,32 +1,67 @@
 /** All gameplay numbers live here. Tune feel only in this file (enemy stats: enemies.ts). */
 export const BALANCE = {
-  player: { speed: 4.8, power: 1, softness: 1, mass: 0.8, radius: 0.36, lives: 3 },
-  slap: { range: 0.75, arcDeg: 150, dmg: 9, baseKb: 5.5, cooldown: 0.3, duration: 0.18 },
-  dash: { speed: 9, duration: 0.18, cooldown: 0.8, dmg: 5, baseKb: 4.5 },
+  player: { speed: 6.2, power: 1, softness: 1, mass: 0.8, radius: 0.36, lives: 3 },
+  slap: { range: 0.85, arcDeg: 160, dmg: 10, baseKb: 7, cooldown: 0.24, duration: 0.16 },
+  dash: { speed: 12, duration: 0.18, cooldown: 0.55, dmg: 6, baseKb: 6 },
   physics: {
-    friction: 6,
+    friction: 5,
     slipFriction: 1.2,
     /** Impulse friction while airborne (hop > 0): knocked-up fighters fly a bit farther. */
-    airFriction: 2.5,
+    airFriction: 2.2,
     gravity: 30,
-    kbStun: 0.22,
+    kbStun: 0.2,
     /** How fast controlled velocity reaches the wished one (1/s): on the ground, in the air, on a peel. */
-    accel: 13,
-    airAccel: 3.5,
+    accel: 16,
+    airAccel: 4,
     slipAccel: 1.5,
     /** Share of gravity that rolls fighters down the curved rim toward its edges. */
     slope: 0.08,
     /** Bounciness of fighter-vs-fighter bumps (impulse velocity only). */
     restitution: 0.45,
+    /**
+     * Lips along the walkway's edges stop grounded fighters from walking or rolling off.
+     * Airborne fighters and anyone flung faster than this (outward impulse speed) go over.
+     */
+    lipBreak: 2.2,
   },
-  peel: { life: 10, radius: 0.3, slipKb: 7, slipStun: 0.7, grace: 1.2, every: [5, 9] as [number, number], max: 3 },
-  panic: { chancePerSec: 0.18, duration: 2.2, cooldown: 4, speedMul: 1.7, turnEvery: 0.45, dmg: 6, baseKb: 4.5 },
+  peel: { life: 10, radius: 0.3, slipKb: 8, slipStun: 0.6, grace: 1.2, every: [4, 7] as [number, number], max: 4 },
+  panic: { chancePerSec: 0.25, duration: 2.2, cooldown: 3, speedMul: 1.6, turnEvery: 0.4, dmg: 6, baseKb: 5 },
+  /** Sock: winds up, then lunges like a missile and slaps everyone who isn't a sock. */
+  lunge: { range: 3.2, speed: 12, duration: 0.3 },
+  /** Rubber band: springs off whoever it touches. */
+  spring: { kb: 7, selfKb: 5, cooldown: 0.5 },
+  /** Cockroach: runs away once this wet. */
+  flee: { wetness: 35 },
   reward: { knockout: 10, flush: 20, comboWindow: 3, perLevel: 0.1 },
-  wet: { wetness: 25, slowDuration: 5, slowFactor: 0.55 },
-  respawn: { invuln: 1.5, jumpDuration: 0.9 },
-  spawn: { jumpDuration: 0.9, peak: 4 },
+  wet: { wetness: 25, slowDuration: 4, slowFactor: 0.6 },
+  respawn: { invuln: 1.5, jumpDuration: 0.7, downTime: 0.5 },
+  spawn: {
+    jumpDuration: 0.75,
+    peak: 4,
+    /** Falling from the sky: start height and time to land. */
+    dropHeight: 18,
+    dropDuration: 0.85,
+    /** Landing from the sky shoves neighbours. */
+    stompRadius: 1.6,
+    stompKb: 5,
+    /** Weights of entry styles: from the water, from the sky, from the floor. */
+    styles: { water: 4, sky: 4, floor: 2 },
+  },
+  /** Next wave starts when this many enemies of the current one are left (keeps the action going). */
+  waveOverlap: 1,
+  waveDelay: 0.5,
+  /** Random arena events. */
+  events: {
+    first: 7,
+    every: [9, 14] as [number, number],
+    duckRain: { duration: 5, every: 0.3, warn: 0.8, height: 16, radius: 1.7, kb: 6.5, dmg: 6 },
+    soap: { duration: 6 },
+    autoFlush: { duration: 3.5, pull: 9 },
+    brush: { duration: 5.5, speed: 1.35, width: 1.1, kb: 7, dmg: 8 },
+    dance: { duration: 4 },
+  },
   /** Enemy growth per level: value = base ^ (level - 1). */
-  levelScale: { power: 1.07, softness: 1.05, speedPerLevel: 0.02, speedMax: 1.3 },
+  levelScale: { power: 1.06, softness: 1.05, speedPerLevel: 0.015, speedMax: 1.25 },
   /** Coins for finishing a level: base + perLevel * level. */
   levelReward: { base: 40, perLevel: 15 },
   /** Player upgrades. Cost to go from lvl to lvl+1 = costBase * costGrowth^(lvl-1). */

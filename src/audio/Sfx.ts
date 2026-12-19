@@ -127,6 +127,15 @@ export class Sfx {
   upgrade(): void {
     [660, 880, 1320].forEach((f, i) => this.tone('square', f, f * 1.01, 0.1, 0.12, i * 0.06));
   }
+  /** Arena event fanfare. */
+  event(): void {
+    [392, 523, 659, 784].forEach((f, i) => this.tone('square', f, f, 0.1, 0.1, i * 0.07));
+    this.tone('sawtooth', 220, 880, 0.4, 0.06, 0.25);
+  }
+  quack(): void {
+    this.tone('sawtooth', 520, 300, 0.14, 0.18);
+    this.noise(0.12, 'bandpass', 1200, 700, 0.3, 3);
+  }
   stars(n: number): void {
     for (let i = 0; i < n; i++) this.tone('triangle', 880 * Math.pow(1.26, i), 880 * Math.pow(1.26, i), 0.25, 0.2, 0.25 + i * 0.25);
   }

@@ -1,4 +1,5 @@
 import { RING } from '../arena/ring';
+import { Music } from '../audio/Music';
 import { Sfx } from '../audio/Sfx';
 import { enemyName } from '../entities/enemies/nameGenerator';
 import { FxText } from '../fx/FxText';
@@ -23,6 +24,7 @@ export class Game {
   private readonly renderer: GameRenderer;
   private readonly input: Input;
   private readonly sfx = new Sfx();
+  private readonly music = new Music();
   private readonly hud: Hud;
   private readonly screens: Screens;
   private readonly fx: FxText;
@@ -88,6 +90,7 @@ export class Game {
   private start(): void {
     this.sfx.init();
     this.sfx.setMuted(false);
+    this.music.play();
     this.newWorld();
     this.hud.bank = this.save.coins;
     this.screens.hide();
@@ -99,6 +102,7 @@ export class Game {
   private pause(): void {
     this.setPhase('paused');
     this.sfx.setMuted(true);
+    this.music.setMuted(true);
     this.screens.pause(
       () => this.resume(),
       () => {
@@ -106,6 +110,7 @@ export class Game {
         this.save.coins += this.world.coins;
         writeSave(this.save);
         this.sfx.setMuted(false);
+        this.music.setMuted(false);
         this.showMenu();
       },
     );
@@ -114,6 +119,7 @@ export class Game {
   private resume(): void {
     this.screens.hide();
     this.sfx.setMuted(false);
+    this.music.setMuted(false);
     this.setPhase('playing');
     this.last = performance.now();
   }
@@ -180,6 +186,7 @@ export class Game {
     b.on('swing', () => this.sfx.swing());
     b.on('hit', ({ target, strength, crit }) => {
       this.sfx.slap();
+      if (strength > 9) r.addPunch(0.04);
       if (crit) {
         this.sfx.crit();
         this.popAt(t('fx.crit'), target.x, target.y + 1.9, target.z, 'crit');
@@ -198,7 +205,36 @@ export class Game {
     });
     b.on('spawn', ({ fighter: f }) => {
       this.sfx.pop();
-      parts.burst(f.x, RING.waterY + 0.1, f.z, 14, 0x7fe3f0, { speed: 2.5, up: 5, size: 0.1 });
+      if (f.y <= RING.waterY + 0.5) parts.burst(f.x, RING.waterY + 0.1, f.z, 14, 0x7fe3f0, { speed: 2.5, up: 5, size: 0.1 });
+    });
+    b.on('stomp', ({ fighter: f }) => {
+      this.sfx.thud();
+      parts.burst(f.x, f.y + 0.1, f.z, 16, 0xffffff, { speed: 4, up: 2, size: 0.1, life: 0.5 });
+      r.addShake(0.15 + f.scale * 0.05);
+    });
+    b.on('lunge', ({ fighter: f }) => {
+      this.sfx.dash();
+      this.popAt(tRandom('fx.lunge'), f.x, f.y + 1.3, f.z, 'panic');
+    });
+    b.on('spring', ({ fighter: f }) => {
+      this.sfx.boing();
+      this.popAt(tRandom('fx.boing'), f.x, f.y + 1.2, f.z, 'slip');
+    });
+    b.on('arenaEvent', ({ kind }) => {
+      this.sfx.event();
+      this.fx.banner(t(`event.${kind}`), 'event');
+      r.addPunch(0.05);
+      if (kind === 'autoFlush') {
+        r.toilet.flush(2.5);
+        this.sfx.flush(1);
+      }
+    });
+    b.on('duckLand', ({ x, y, z }) => {
+      this.sfx.quack();
+      this.sfx.thud();
+      parts.burst(x, y + 0.2, z, 14, 0xffe14d, { speed: 4, up: 4, size: 0.11, life: 0.6 });
+      parts.burst(x, y + 0.1, z, 8, 0xffffff, { speed: 3, up: 2, size: 0.08, life: 0.4 });
+      r.addShake(0.12);
     });
     b.on('landed', ({ fighter: f }) => {
       parts.burst(f.x, f.y + 0.05, f.z, 6, 0xdde6f0, { speed: 2, up: 1.5, size: 0.06, life: 0.35 });
@@ -220,6 +256,11 @@ export class Game {
       this.sfx.flush(combo);
       r.toilet.flush(0.8 + combo * 0.3);
       r.addShake(0.35 + combo * 0.08);
+      r.addPunch(0.06 + Math.min(combo, 5) * 0.025);
+      // Confetti fountain out of the bowl.
+      for (const c of [0xff5fd2, 0x5fe0ff, 0xffe14d, 0x7dff9b, 0xff8a1f]) {
+        parts.burst(f.x, RING.waterY + 0.3, f.z, 5 + combo * 2, c, { speed: 3.5, up: 11, size: 0.09, life: 1.3 });
+      }
       this.hitstop = 0.08;
       const key = combo === 1 ? 'fx.flush1' : combo === 2 ? 'fx.flush2' : combo === 3 ? 'fx.flush3' : 'fx.flushN';
       this.fx.banner(t(key, { n: combo }), `flush c${Math.min(combo, 4)}`);

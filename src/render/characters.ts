@@ -346,3 +346,128 @@ export function buildCrumb(): CharParts {
   body.add(mouth(0.12, 0.22, false, 0.04));
   return rig(body, { bodyY: 0.14, armY: 0.36, armX: 0.24, armLen: 0.18, legX: 0.08, legH: 0.14, shoe: 0x8a3ad6, flashMats: [cookie], labelY: 0.85 });
 }
+
+/** Lonely Sock: a striped sock standing on its heel, looking for its pair. */
+export function buildSock(): CharParts {
+  const body = new THREE.Group();
+  const knit = toon(0xf4f1ea);
+  const path = new THREE.CatmullRomCurve3([
+    new THREE.Vector3(0, 0.95, 0),
+    new THREE.Vector3(0, 0.45, 0),
+    new THREE.Vector3(0, 0.16, 0.02),
+    new THREE.Vector3(0, 0.1, 0.22),
+    new THREE.Vector3(0, 0.1, 0.36),
+  ]);
+  const geo = new THREE.TubeGeometry(path, 24, 0.17, 12, false);
+  body.add(outlined(geo, knit, 0.02));
+  const cuff = outlined(new THREE.CylinderGeometry(0.19, 0.19, 0.14, 14, 1, true), toon(0xe8333f), 0.02);
+  cuff.position.y = 0.9;
+  body.add(cuff);
+  const stripeMat = toon(0x3a7bff);
+  for (const y of [0.62, 0.74]) {
+    const s = new THREE.Mesh(new THREE.TorusGeometry(0.172, 0.025, 6, 20), stripeMat);
+    s.rotation.x = Math.PI / 2;
+    s.position.y = y;
+    body.add(s);
+  }
+  const heel = new THREE.Mesh(new THREE.SphereGeometry(0.12, 10, 8), toon(0xe8333f));
+  heel.position.set(0, 0.12, -0.07);
+  body.add(heel);
+  body.add(eye(-0.07, 0.5, 0.15, 0.07, true));
+  body.add(eye(0.07, 0.5, 0.15, 0.07, true));
+  brows(body, 0.6, 0.18, 0.07, 0.08);
+  body.add(mouth(0.36, 0.17, false, 0.04));
+  return rig(body, { bodyY: 0.1, armY: 0.6, armX: 0.19, armLen: 0.2, legX: 0.08, legH: 0.1, shoe: 0xe8333f, flashMats: [knit], labelY: 1.35 });
+}
+
+/** Pickle in a Hat: just stands there. Suspicious. */
+export function buildPickle(): CharParts {
+  const body = new THREE.Group();
+  const green = toon(0x5fae3a);
+  const capsule = outlined(new THREE.CapsuleGeometry(0.2, 0.5, 6, 14), green, 0.02);
+  capsule.position.y = 0.45;
+  body.add(capsule);
+  const wart = toon(0x7fcf4f);
+  for (let i = 0; i < 9; i++) {
+    const a = i * 2.1;
+    const b = new THREE.Mesh(new THREE.SphereGeometry(0.035, 6, 5), wart);
+    b.position.set(Math.cos(a) * 0.2, 0.25 + (i % 5) * 0.11, Math.sin(a) * 0.2);
+    body.add(b);
+  }
+  const hatMat = toon(0x2a2433);
+  const brim = outlined(new THREE.CylinderGeometry(0.28, 0.28, 0.03, 18), hatMat, 0.015);
+  brim.position.y = 0.88;
+  body.add(brim);
+  const crown = outlined(new THREE.CylinderGeometry(0.15, 0.17, 0.3, 16), hatMat, 0.015);
+  crown.position.y = 1.03;
+  body.add(crown);
+  const band = new THREE.Mesh(new THREE.CylinderGeometry(0.172, 0.172, 0.06, 16), toon(0xe8333f));
+  band.position.y = 0.93;
+  body.add(band);
+  // Half-closed, suspicious eyes.
+  for (const x of [-0.08, 0.08]) {
+    body.add(eye(x, 0.62, 0.15, 0.065, false));
+    const lid = new THREE.Mesh(new THREE.BoxGeometry(0.15, 0.06, 0.08), green);
+    lid.position.set(x, 0.665, 0.2);
+    body.add(lid);
+  }
+  const m = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.018, 0.02), new THREE.MeshBasicMaterial({ color: BLACK }));
+  m.position.set(0.02, 0.47, 0.2);
+  m.rotation.z = 0.15;
+  body.add(m);
+  return rig(body, { bodyY: 0.12, armY: 0.5, armX: 0.21, armLen: 0.18, legX: 0.08, legH: 0.12, shoe: 0x2a2433, flashMats: [green], labelY: 1.45 });
+}
+
+/** Money Rubber Band: a springy loop with a face. */
+export function buildRubber(): CharParts {
+  const body = new THREE.Group();
+  const rubber = toon(0xff6fa8);
+  const loop = outlined(new THREE.TorusGeometry(0.3, 0.075, 10, 28), rubber, 0.02);
+  loop.scale.set(1, 1.15, 1);
+  loop.position.y = 0.4;
+  body.add(loop);
+  // Face sits inside the loop, on a little bar.
+  const face = new THREE.Group();
+  face.position.set(0, 0.42, 0.02);
+  face.add(eye(-0.08, 0.04, 0.04, 0.075, true));
+  face.add(eye(0.08, 0.04, 0.04, 0.075, true));
+  const m = mouth(-0.1, 0.05, true, 0.05);
+  face.add(m);
+  body.add(face);
+  brows(body, 0.55, 0.1, 0.08, 0.09);
+  return rig(body, { bodyY: 0.14, armY: 0.5, armX: 0.36, armLen: 0.2, legX: 0.1, legH: 0.14, shoe: 0xffffff, flashMats: [rubber], labelY: 1.25 });
+}
+
+/** Cockroach in a Suit: brown, antennae, jacket and a red tie. */
+export function buildRoach(): CharParts {
+  const body = new THREE.Group();
+  const shell = toon(0x7a4a26);
+  const torso = outlined(new THREE.SphereGeometry(0.26, 16, 12), shell, 0.02);
+  torso.scale.set(0.95, 1.35, 0.8);
+  torso.position.y = 0.42;
+  body.add(torso);
+  const jacket = toon(0x2f3f6b);
+  const coat = outlined(new THREE.CylinderGeometry(0.24, 0.27, 0.4, 14, 1, true, Math.PI * 0.62, Math.PI * 1.76), jacket, 0.015);
+  coat.position.y = 0.33;
+  body.add(coat);
+  const tie = new THREE.Mesh(new THREE.ConeGeometry(0.05, 0.22, 4), toon(0xe8333f));
+  tie.rotation.x = Math.PI;
+  tie.position.set(0, 0.38, 0.22);
+  body.add(tie);
+  const head = outlined(new THREE.SphereGeometry(0.17, 14, 10), shell, 0.02);
+  head.position.y = 0.82;
+  body.add(head);
+  for (const x of [-1, 1]) {
+    const ant = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.012, 0.45, 5), new THREE.MeshBasicMaterial({ color: BLACK }));
+    ant.position.set(x * 0.1, 1.1, -0.02);
+    ant.rotation.z = -x * 0.5;
+    body.add(ant);
+    const tip = new THREE.Mesh(new THREE.SphereGeometry(0.03, 6, 5), new THREE.MeshBasicMaterial({ color: BLACK }));
+    tip.position.set(x * 0.21, 1.3, -0.02);
+    body.add(tip);
+  }
+  body.add(eye(-0.07, 0.86, 0.12, 0.065, false));
+  body.add(eye(0.07, 0.86, 0.12, 0.065, false));
+  body.add(mouth(0.74, 0.15, true, 0.04));
+  return rig(body, { bodyY: 0.14, armY: 0.6, armX: 0.27, armLen: 0.22, legX: 0.09, legH: 0.14, shoe: 0x1d1424, flashMats: [shell], labelY: 1.6 });
+}

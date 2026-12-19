@@ -1,6 +1,6 @@
 {
-  "title": "ROLL OF FURY",
-  "subtitle": "You are a scrap of toilet paper. Knock everyone off the rim! Into the bowl = FLUSH and double reward.",
+  "title": "WHAT THE?",
+  "subtitle": "You are a scrap of toilet paper. All sorts of stuff is climbing the rim! Knock everyone off! Into the bowl = FLUSH and double reward.",
   "controls.pc": "WASD — move · J / LMB — slap · K / Shift / RMB — dash",
   "controls.touch": "Stick on the left · buttons on the right",
   "play": "PLAY",
@@ -56,17 +56,16 @@
     "Sergey"
   ],
   "hud.level": "Level {n}",
-  "level.1": "THE BANANAS ARE ON THE RIM!",
-  "level.2": "COOKIE CRUMBS WANT REVENGE!",
-  "level.3": "MATCHES! JUST DON'T BURN!",
-  "level.4": "THE ANGRY DUMPLING BROUGHT FRIENDS!",
-  "level.5": "A GIANT BANANA SMELLS YOU!",
-  "level.6": "THEY TEAMED UP!",
-  "level.7": "CRUMB INVASION!",
-  "level.8": "FIRE HAZARD!",
-  "level.9": "THE DUMPLING LEGION!",
-  "level.10": "TWO GIANTS AND CRUMBS!",
-  "level.endless": "THEY KEEP COMING!",
+  "level.1": "WHAT THE?! THEY'RE CLIMBING THE RIM!",
+  "level.2": "SOCKS, BANANAS, CRUMBS — EVERYONE IN!",
+  "level.3": "A PICKLE IN A HAT. SUSPICIOUS.",
+  "level.4": "ROACHES IN SUITS HAVE A MEETING HERE!",
+  "level.5": "THEY'RE FALLING FROM THE SKY!",
+  "level.6": "RUBBER BANDS: BOING-BOING!",
+  "level.7": "THE DUMPLING LEGION IS BACK!",
+  "level.8": "FIRE HAZARD! MATCHES!",
+  "level.9": "THIS ISN'T FUNNY ANYMORE. IT'S VERY FUNNY.",
+  "level.10": "GIANTS! ALL! AT ONCE!",
   "enemy.match": "Match",
   "enemy.dumpling": "Dumpling",
   "enemy.crumb": "Crumb",
@@ -125,5 +124,24 @@
   "stat.plies": "Plies",
   "stat.plies.desc": "Crit chance (×1.8 knockback)",
   "stat.length": "Roll length",
-  "stat.length.desc": "Slap reach"
+  "stat.length.desc": "Slap reach",
+  "enemy.sock": "Sock",
+  "enemy.pickle": "Pickle",
+  "enemy.rubber": "Rubber Band",
+  "enemy.roach": "Roach",
+  "fx.lunge": [
+    "HYAAA!",
+    "WHERE'S MY PAIR?!",
+    "CHARGE!"
+  ],
+  "fx.boing": [
+    "BOING!",
+    "DOING!",
+    "SPRING!"
+  ],
+  "event.duckRain": "IT'S RAINING DUCKS!",
+  "event.soap": "SOAPY RIM!",
+  "event.autoFlush": "AUTO-FLUSH! HOLD ON!",
+  "event.brush": "GIANT TOILET BRUSH!",
+  "event.dance": "DISCO! THEY'RE DANCING — HIT THEM!"
 }

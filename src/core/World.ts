@@ -1,12 +1,13 @@
 import { BALANCE } from '../config/balance';
-import { RING, bowlRadius, edgeSide, ringPoint, surfaceSlope, surfaceY, type Side } from '../arena/ring';
+import { ENEMIES } from '../config/enemies';
+import { BOWL_A, BOWL_B, MEAN_R, RING, clampToBowl, edgeSide, newFrame, ringFrame, ringPoint, ringPos, surfaceSlope, surfaceY, type Side } from '../arena/ring';
 import { dirTo, distance, inArc, knockback, wrapAngle } from '../combat/combat';
 import { createFighter, setState, type EnemyKind, type Fighter } from '../entities/fighter';
 import { updateEnemy } from '../entities/enemies/chaser';
 import { levelScale, type LevelDef, type SpawnDef } from '../levels/levels';
 import type { PlayerStats } from '../progression/stats';
 import type { EventBus } from './EventBus';
-import type { GameEvents, Peel } from './events';
+import type { ArenaEventKind, GameEvents, Peel } from './events';
 
 export interface SimInput {
   /** Desired move direction in world XZ, length 0..1. */
@@ -15,24 +16,59 @@ export interface SimInput {
   attack: boolean;
   dash: boolean;
   /**
-   * Ring angle the direction was built from (rim-relative controls). The sim turns the direction by
-   * how far the player has moved around the ring since, so a held key keeps following the rim.
+   * Rim-normal angle the direction was built from (rim-relative controls). The sim turns the direction by
+   * how far the player's rim normal has turned since, so a held key keeps following the rim.
    */
   basisAngle?: number;
 }
 
 export const NO_INPUT: SimInput = { mx: 0, mz: 0, attack: false, dash: false };
 
+export type SpawnStyle = 'water' | 'sky' | 'floor';
+
+export interface ArenaEvent {
+  kind: ArenaEventKind;
+  t: number;
+  dur: number;
+}
+
+export interface Duck {
+  id: number;
+  x: number;
+  y: number;
+  z: number;
+  vy: number;
+  /** Seconds of warning marker left before it starts falling. */
+  warn: number;
+}
+
+export interface Brush {
+  /** Ring parameter the giant brush is sweeping over. */
+  t: number;
+  dir: 1 | -1;
+  hit: Set<number>;
+}
+
 export interface WorldOptions {
   rng?: () => number;
   nameFor?: (kind: EnemyKind, giant: boolean) => string;
   player?: PlayerStats;
+  /** Turn off random arena events (tests). */
+  noEvents?: boolean;
 }
+
+const EVENT_KINDS: ArenaEventKind[] = ['duckRain', 'soap', 'autoFlush', 'brush', 'dance'];
+const FA = newFrame();
+const FB = newFrame();
+const PT = { x: 0, z: 0 };
 
 /** Pure simulation: no Three.js, no DOM. Talks to the outside only through the event bus. */
 export class World {
   fighters: Fighter[] = [];
   peels: Peel[] = [];
+  ducks: Duck[] = [];
+  event: ArenaEvent | null = null;
+  brush: Brush | null = null;
   readonly player: Fighter;
   time = 0;
   coins = 0;
@@ -44,16 +80,21 @@ export class World {
   lives: number = BALANCE.player.lives;
   waveIndex = -1;
   state: 'playing' | 'won' | 'lost' = 'playing';
-  private waveDelay = 1.2;
   livesLost = 0;
+  private waveDelay = 1.0;
   private spawnQueue: SpawnDef[] = [];
   private spawnTimer = 0;
   private endTimer = -1;
   private nextPeelId = 1;
+  private nextDuckId = 1;
+  private eventTimer: number = BALANCE.events.first;
+  private lastEvent: ArenaEventKind | null = null;
+  private duckTimer = 0;
 
   readonly rng: () => number;
   private readonly nameFor: (kind: EnemyKind, giant: boolean) => string;
   private readonly scale: ReturnType<typeof levelScale>;
+  private readonly eventsOn: boolean;
 
   constructor(
     readonly level: LevelDef,
@@ -62,17 +103,20 @@ export class World {
   ) {
     this.rng = opts.rng ?? Math.random;
     this.nameFor = opts.nameFor ?? ((k) => k);
+    this.eventsOn = !opts.noEvents;
     this.scale = levelScale(level.id);
     this.player = createFighter('player', 'player');
     if (opts.player) {
       const s = opts.player;
       Object.assign(this.player, { power: s.power, speed: s.speed, cdMul: s.cdMul, dmgTaken: s.dmgTaken, softness: s.softness, crit: s.crit, reach: s.reach });
     }
-    const start = ringPoint(Math.PI / 4);
+    // Start at the front of the oval, facing along the rim.
+    const start = ringPoint(0);
     this.player.x = this.player.px = start.x;
     this.player.z = this.player.pz = start.z;
-    this.player.facing = Math.PI / 4 + Math.PI / 2;
+    this.player.facing = Math.PI / 2;
     this.fighters.push(this.player);
+    this.updateRing(this.player);
   }
 
   get totalWaves(): number {
@@ -89,7 +133,7 @@ export class World {
   }
 
   get enemiesLeft(): number {
-    return this.spawnQueue.length + this.fighters.filter((f) => f.kind !== 'player' && f.state !== 'gone').length;
+    return this.spawnQueue.length + this.aliveEnemies();
   }
 
   step(dt: number, input: SimInput): void {
@@ -99,6 +143,7 @@ export class World {
       f.py = f.y;
       f.pz = f.z;
       tickTimers(f, dt);
+      this.updateRing(f);
     }
 
     if (this.state === 'playing') this.updatePlayer(input);
@@ -107,9 +152,12 @@ export class World {
     for (const f of this.fighters) {
       if (f.kind !== 'player' && f.state === 'active') updateEnemy(this, f, dt);
     }
+    this.updateDashHits();
     for (const f of this.fighters) this.integrate(f, dt);
     this.resolveCollisions();
     this.updatePeels(dt);
+    this.updateEvents(dt);
+    this.updateDucks(dt);
     this.updateWaves(dt);
     this.updateEnd(dt);
     this.fighters = this.fighters.filter((f) => f.state !== 'gone' || f === this.player);
@@ -117,11 +165,11 @@ export class World {
 
   // ---------- combat ----------
 
-  hit(attacker: Fighter, target: Fighter, dmg: number, baseKb: number, dir: { x: number; z: number }): void {
+  hit(attacker: Fighter | null, target: Fighter, dmg: number, baseKb: number, dir: { x: number; z: number }): void {
     if (target.state !== 'active' || target.invuln > 0) return;
     target.wetness = Math.min(999, target.wetness + dmg * target.dmgTaken);
-    let kb = knockback(baseKb, target.wetness, attacker.power, target.softness, target.mass);
-    const crit = attacker.crit > 0 && this.rng() < attacker.crit;
+    let kb = knockback(baseKb, target.wetness, attacker ? attacker.power : 1, target.softness, target.mass);
+    const crit = !!attacker && attacker.crit > 0 && this.rng() < attacker.crit;
     if (crit) kb *= BALANCE.stats.critMul;
     target.vx += dir.x * kb;
     target.vz += dir.z * kb;
@@ -129,50 +177,82 @@ export class World {
     target.stun = BALANCE.physics.kbStun + kb * 0.02;
     target.windupT = 0;
     target.hitFlash = 0.15;
-    target.lastHitBy = attacker.id;
+    target.lastHitBy = attacker ? attacker.id : null;
     this.bus.emit('hit', { attacker, target, strength: kb, crit });
   }
 
   dropPeel(owner: Fighter): void {
     if (this.peels.length >= BALANCE.peel.max) return;
-    if (edgeSide(Math.hypot(owner.x, owner.z))) return;
+    if (edgeSide(owner.rd)) return;
     const peel: Peel = { id: this.nextPeelId++, x: owner.x, z: owner.z, age: 0, owner: owner.id };
     this.peels.push(peel);
     this.bus.emit('peelDrop', { peel });
   }
 
-  spawnEnemy(spawn: SpawnDef | EnemyKind, opts: { angle?: number; instant?: boolean } = {}): Fighter {
+  spawnEnemy(spawn: SpawnDef | EnemyKind, opts: { angle?: number; instant?: boolean; style?: SpawnStyle } = {}): Fighter {
     const { kind, giant = false } = typeof spawn === 'string' ? { kind: spawn } : spawn;
     const f = createFighter(kind, this.nameFor(kind, giant), giant);
     f.power *= this.scale.power;
     f.softness *= this.scale.softness;
     f.speed *= this.scale.speed;
-    const pAng = Math.atan2(this.player.z, this.player.x);
     let angle = opts.angle ?? 0;
     if (opts.angle === undefined) {
       for (let i = 0; i < 10; i++) {
         angle = this.rng() * Math.PI * 2;
-        if (Math.abs(wrapAngle(angle - pAng)) > 1.3) break;
+        if (Math.abs(wrapAngle(angle - this.player.rt)) > 0.9) break;
       }
     }
     const to = ringPoint(angle);
-    f.facing = angle + Math.PI;
+    f.facing = Math.atan2(-to.z, -to.x);
     if (opts.instant) {
       f.x = f.px = to.x;
       f.z = f.pz = to.z;
     } else {
-      const a = this.rng() * Math.PI * 2;
-      const rr = this.rng() * RING.bowlRadiusAtWater * 0.4;
-      f.x = f.px = Math.cos(a) * rr;
-      f.z = f.pz = Math.sin(a) * rr;
-      f.y = f.py = RING.waterY;
-      f.spawn = { fx: f.x, fy: f.y, fz: f.z, tx: to.x, tz: to.z, dur: BALANCE.spawn.jumpDuration, peak: BALANCE.spawn.peak };
-      f.facing = Math.atan2(to.z - f.z, to.x - f.x);
+      const style = opts.style ?? this.pickStyle();
+      const S = BALANCE.spawn;
+      if (style === 'sky') {
+        f.x = to.x;
+        f.z = to.z;
+        f.y = S.dropHeight;
+        f.spawn = { style: 'drop', fx: to.x, fy: S.dropHeight, fz: to.z, tx: to.x, tz: to.z, dur: S.dropDuration, peak: 0 };
+      } else if (style === 'floor') {
+        const from = ringPos(angle, RING.tube + 2.5);
+        f.x = from.x;
+        f.z = from.z;
+        f.y = RING.floorY;
+        f.spawn = { style: 'jump', fx: f.x, fy: f.y, fz: f.z, tx: to.x, tz: to.z, dur: S.jumpDuration * 1.2, peak: S.peak + 2 };
+      } else {
+        const a = this.rng() * Math.PI * 2;
+        const rr = this.rng() * 0.4 * RING.waterScale;
+        f.x = Math.cos(a) * rr * BOWL_A;
+        f.z = Math.sin(a) * rr * BOWL_B;
+        f.y = RING.waterY;
+        f.spawn = { style: 'jump', fx: f.x, fy: f.y, fz: f.z, tx: to.x, tz: to.z, dur: S.jumpDuration, peak: S.peak };
+      }
+      f.px = f.x;
+      f.py = f.y;
+      f.pz = f.z;
+      if (style !== 'sky') f.facing = Math.atan2(to.z - f.z, to.x - f.x);
       setState(f, 'spawning');
     }
+    this.updateRing(f);
     this.fighters.push(f);
     this.bus.emit('spawn', { fighter: f });
     return f;
+  }
+
+  private pickStyle(): SpawnStyle {
+    const w = BALANCE.spawn.styles;
+    let r = this.rng() * (w.water + w.sky + w.floor);
+    if ((r -= w.water) < 0) return 'water';
+    if ((r -= w.sky) < 0) return 'sky';
+    return 'floor';
+  }
+
+  aliveEnemies(): number {
+    let n = 0;
+    for (const f of this.fighters) if (f.kind !== 'player' && f.state !== 'gone') n++;
+    return n;
   }
 
   // ---------- player ----------
@@ -185,8 +265,8 @@ export class World {
     }
     let ix = input.mx;
     let iz = input.mz;
-    if (input.basisAngle !== undefined && Math.hypot(p.x, p.z) > RING.R * 0.5) {
-      const d = wrapAngle(Math.atan2(p.z, p.x) - input.basisAngle);
+    if (input.basisAngle !== undefined && Math.abs(p.rd) < RING.tube * 2) {
+      const d = wrapAngle(Math.atan2(p.rnz, p.rnx) - input.basisAngle);
       const c = Math.cos(d);
       const s = Math.sin(d);
       [ix, iz] = [ix * c - iz * s, ix * s + iz * c];
@@ -208,7 +288,7 @@ export class World {
 
     const S = BALANCE.slap;
     if (canAct && input.attack && p.attackCd <= 0) {
-      this.aimAssist(p, S.range + p.reach + 0.6);
+      this.aimAssist(p, S.range + p.reach + 0.8);
       p.attackCd = S.cooldown * p.cdMul;
       p.attackT = S.duration;
       this.bus.emit('swing', { fighter: p });
@@ -236,13 +316,22 @@ export class World {
       p.dashHits.clear();
       this.bus.emit('dash', { fighter: p });
     }
-    if (p.dashT > 0) {
-      for (const e of this.enemies()) {
-        if (e.state !== 'active' || p.dashHits.has(e.id)) continue;
-        if (distance(p, e) < p.radius + e.radius + 0.12) {
-          p.dashHits.add(e.id);
-          this.hit(p, e, D.dmg, D.baseKb, dirTo(p, e));
-        }
+  }
+
+  /** Dashing player and lunging socks hit whoever they ram (the player rams enemies, socks ram non-socks). */
+  private updateDashHits(): void {
+    for (const a of this.fighters) {
+      if (a.state !== 'active' || a.dashT <= 0) continue;
+      const isPlayer = a.kind === 'player';
+      if (!isPlayer && !a.ai.lunging) continue;
+      for (const b of this.fighters) {
+        if (b === a || b.state !== 'active' || a.dashHits.has(b.id)) continue;
+        if (isPlayer ? b.kind === 'player' : b.kind === a.kind) continue;
+        if (distance(a, b) >= a.radius + b.radius + 0.12) continue;
+        a.dashHits.add(b.id);
+        const dmg = isPlayer ? BALANCE.dash.dmg : ENEMIES[a.kind as EnemyKind].dmg;
+        const kb = isPlayer ? BALANCE.dash.baseKb : ENEMIES[a.kind as EnemyKind].baseKb;
+        this.hit(a, b, dmg, kb, dirTo(a, b));
       }
     }
   }
@@ -263,11 +352,19 @@ export class World {
     if (best) p.facing = Math.atan2(best.z - p.z, best.x - p.x);
   }
 
-  private *enemies(): Iterable<Fighter> {
+  *enemies(): Iterable<Fighter> {
     for (const f of this.fighters) if (f.kind !== 'player') yield f;
   }
 
   // ---------- physics ----------
+
+  private updateRing(f: Fighter): void {
+    const fr = ringFrame(f.x, f.z);
+    f.rd = fr.d;
+    f.rt = fr.t;
+    f.rnx = fr.nx;
+    f.rnz = fr.nz;
+  }
 
   private integrate(f: Fighter, dt: number): void {
     const g = BALANCE.physics.gravity;
@@ -277,77 +374,107 @@ export class World {
         const t = Math.min(1, f.stateT / s.dur);
         f.x = s.fx + (s.tx - s.fx) * t;
         f.z = s.fz + (s.tz - s.fz) * t;
-        const ty = surfaceY(Math.hypot(s.tx, s.tz));
-        f.y = s.fy + (ty - s.fy) * t + Math.sin(Math.PI * t) * s.peak;
+        const ty = surfaceY(0);
+        if (s.style === 'drop') f.y = s.fy + (ty - s.fy) * t * t;
+        else f.y = s.fy + (ty - s.fy) * t + Math.sin(Math.PI * t) * s.peak;
         if (t >= 1) {
+          const dropped = s.style === 'drop';
           f.spawn = null;
           f.hop = 0;
           f.vx = f.vz = f.vy = 0;
+          f.mx = f.mz = f.wx = f.wz = 0;
           setState(f, 'active');
           if (f === this.player) f.invuln = BALANCE.respawn.invuln;
           this.bus.emit('landed', { fighter: f });
+          if (dropped) this.stomp(f);
         }
         return;
       }
       case 'active': {
         const P = BALANCE.physics;
+        const ev = this.event?.kind;
         const airborne = f.hop > 0.02;
-        const fr = f.slipT > 0 ? P.slipFriction : airborne ? P.airFriction : P.friction;
+        const slippy = f.slipT > 0 || ev === 'soap';
+        const fr = slippy ? P.slipFriction : airborne ? P.airFriction : P.friction;
         const k = Math.exp(-fr * dt);
         f.vx *= k;
         f.vz *= k;
         // Controlled velocity has inertia: fighters speed up, brake and turn smoothly.
-        const acc = f.slipT > 0 ? P.slipAccel : airborne ? P.airAccel : P.accel;
+        const acc = slippy ? P.slipAccel : airborne ? P.airAccel : P.accel;
         const ka = 1 - Math.exp(-acc * dt);
         f.mx += (f.wx - f.mx) * ka;
         f.mz += (f.wz - f.mz) * ka;
         if (!airborne) {
           // The rim is a curved tube: gravity rolls fighters toward the nearest edge.
-          const r0 = Math.hypot(f.x, f.z);
-          if (r0 > 1e-4) {
-            const a = -g * P.slope * surfaceSlope(r0) * dt;
-            f.vx += (f.x / r0) * a;
-            f.vz += (f.z / r0) * a;
-          }
+          const a = -g * P.slope * surfaceSlope(f.rd) * dt;
+          f.vx += f.rnx * a;
+          f.vz += f.rnz * a;
         }
-        // Running is rim-relative: the controlled part of the motion is applied in the ring's polar
-        // coordinates and its velocity turns with the fighter, so running "along the rim" follows the
-        // curve instead of drifting off on a tangent. Impulses (hits, dashes, slips) fly straight.
-        const rr = Math.hypot(f.x, f.z);
-        let da = 0;
-        if (rr > 1e-3) {
-          const ux = f.x / rr;
-          const uz = f.z / rr;
-          const vr = f.mx * ux + f.mz * uz;
-          const vt = -f.mx * uz + f.mz * ux;
-          const a1 = Math.atan2(uz, ux) + (vt * dt) / rr;
-          const r1 = rr + vr * dt;
-          da = (vt * dt) / rr;
-          f.x = Math.cos(a1) * r1;
-          f.z = Math.sin(a1) * r1;
+        if (ev === 'autoFlush' && f.rd < RING.halfWidth * 0.6) {
+          // The flush sucks everyone on the inner half toward the bowl.
+          const pull = BALANCE.events.autoFlush.pull * (0.6 + (RING.halfWidth - f.rd) / (RING.halfWidth * 2)) * dt;
+          f.vx -= f.rnx * pull;
+          f.vz -= f.rnz * pull;
+        }
+
+        // Running is rim-relative: the controlled part of the motion follows the oval's curve (offset
+        // across the walkway + travel along it) and its velocity turns with the rim normal.
+        // Impulses (hits, dashes, slips) fly straight.
+        const F0 = ringFrame(f.x, f.z, FA);
+        if (Math.abs(F0.d) < RING.tube * 2) {
+          const vn = f.mx * F0.nx + f.mz * F0.nz;
+          const vt = -f.mx * F0.nz + f.mz * F0.nx;
+          const d1 = F0.d + vn * dt;
+          const F1 = ringFrame(f.x - F0.nz * vt * dt, f.z + F0.nx * vt * dt, FB);
+          f.x = F1.cx + F1.nx * d1;
+          f.z = F1.cz + F1.nz * d1;
+          const da = wrapAngle(Math.atan2(F1.nz, F1.nx) - Math.atan2(F0.nz, F0.nx));
+          if (da !== 0) {
+            const c = Math.cos(da);
+            const sn = Math.sin(da);
+            const mx = f.mx * c - f.mz * sn;
+            f.mz = f.mx * sn + f.mz * c;
+            f.mx = mx;
+          }
         } else {
           f.x += f.mx * dt;
           f.z += f.mz * dt;
         }
         f.x += f.vx * dt;
         f.z += f.vz * dt;
-        if (da !== 0) {
-          const c = Math.cos(da);
-          const sn = Math.sin(da);
-          const mx = f.mx * c - f.mz * sn;
-          f.mz = f.mx * sn + f.mz * c;
-          f.mx = mx;
-        }
         f.vy -= g * dt;
         f.hop += f.vy * dt;
         if (f.hop <= 0) {
           f.hop = 0;
           f.vy = 0;
         }
-        const r = Math.hypot(f.x, f.z);
-        const side = edgeSide(r);
+
+        const F = ringFrame(f.x, f.z, FA);
+        let side = edgeSide(F.d);
+        if (side) {
+          const s = side === 'out' ? 1 : -1;
+          const outV = (f.vx * F.nx + f.vz * F.nz) * s;
+          const sucked = ev === 'autoFlush' && side === 'in';
+          const over = f.hop > 0.02 || outV > P.lipBreak || f.ai.panicT > 0 || sucked;
+          if (!over) {
+            // The lip holds: stay on the edge, lose the outward motion (with a small bounce).
+            f.x = F.cx + F.nx * s * RING.halfWidth;
+            f.z = F.cz + F.nz * s * RING.halfWidth;
+            F.d = s * RING.halfWidth;
+            if (outV > 0) {
+              f.vx -= F.nx * s * outV * 1.3;
+              f.vz -= F.nz * s * outV * 1.3;
+            }
+            const mo = (f.mx * F.nx + f.mz * F.nz) * s;
+            if (mo > 0) {
+              f.mx -= F.nx * s * mo;
+              f.mz -= F.nz * s * mo;
+            }
+            side = null;
+          }
+        }
         if (side) this.startFall(f, side);
-        else f.y = surfaceY(r) + f.hop;
+        else f.y = surfaceY(F.d) + f.hop;
         return;
       }
       case 'falling': {
@@ -355,18 +482,17 @@ export class World {
         f.x += f.vx * dt;
         f.z += f.vz * dt;
         f.y += f.vy * dt;
-        const r = Math.hypot(f.x, f.z);
         if (f.fallSide === 'in') {
-          const maxR = bowlRadius(f.y) - f.radius * 0.5;
-          if (r > maxR && r > 1e-4) {
-            const ux = f.x / r;
-            const uz = f.z / r;
-            f.x = ux * maxR;
-            f.z = uz * maxR;
-            const vr = f.vx * ux + f.vz * uz;
+          PT.x = f.x;
+          PT.z = f.z;
+          const n = clampToBowl(PT, f.y, f.radius * 0.5);
+          if (n) {
+            f.x = PT.x;
+            f.z = PT.z;
+            const vr = f.vx * n.nx + f.vz * n.nz;
             if (vr > 0) {
-              f.vx -= ux * vr;
-              f.vz -= uz * vr;
+              f.vx -= n.nx * vr;
+              f.vz -= n.nz * vr;
             }
           }
           if (f.y <= RING.waterY) {
@@ -375,10 +501,11 @@ export class World {
             this.onSplash(f);
           }
         } else {
-          const minR = RING.R + RING.tube * 0.9 + f.radius;
-          if (f.y > -6 && r < minR && r > 1e-4) {
-            f.x = (f.x / r) * minR;
-            f.z = (f.z / r) * minR;
+          const F = ringFrame(f.x, f.z, FA);
+          const minD = RING.tube * 0.9 + f.radius;
+          if (f.y > -6 && F.d < minD) {
+            f.x = F.cx + F.nx * minD;
+            f.z = F.cz + F.nz * minD;
           }
           if (f.y <= RING.floorY) {
             f.y = RING.floorY;
@@ -391,21 +518,39 @@ export class World {
       }
       case 'sinking': {
         const r0 = Math.hypot(f.x, f.z);
-        const r = Math.max(0, r0 - dt * 1.8);
+        const r = Math.max(0, r0 - dt * 2.4);
         const ang = Math.atan2(f.z, f.x) + dt * (3 + 4 / (r + 0.6));
         f.x = Math.cos(ang) * r;
         f.z = Math.sin(ang) * r;
         f.facing += dt * 12;
         f.y = RING.waterY - Math.min(1, f.stateT * 0.7) * 0.8;
-        if (f.stateT > 1.4) this.finishFall(f);
+        if (f.stateT > 1.2) this.finishFall(f);
         return;
       }
       case 'down':
-        if (f.stateT > 0.9) this.finishFall(f);
+        if (f.stateT > BALANCE.respawn.downTime) this.finishFall(f);
         return;
       case 'gone':
         return;
     }
+  }
+
+  /** Landing from the sky shoves everyone around. */
+  private stomp(f: Fighter): void {
+    const S = BALANCE.spawn;
+    const R = S.stompRadius * f.scale;
+    for (const o of this.fighters) {
+      if (o === f || o.state !== 'active') continue;
+      const d = distance(f, o);
+      if (d > R + o.radius) continue;
+      const dir = dirTo(f, o);
+      const k = (S.stompKb * (1 - d / (R + o.radius)) + 1.5) / o.mass;
+      o.vx += dir.x * k;
+      o.vz += dir.z * k;
+      o.vy = Math.max(o.vy, 4.5);
+      o.stun = Math.max(o.stun, 0.25);
+    }
+    this.bus.emit('stomp', { fighter: f });
   }
 
   private startFall(f: Fighter, side: Side): void {
@@ -415,6 +560,7 @@ export class World {
     f.vy = Math.max(f.vy, 3);
     f.fallSide = side;
     f.windupT = 0;
+    f.ai.lunging = false;
     setState(f, 'falling');
     this.bus.emit('fell', { fighter: f, side });
     if (f === this.player) {
@@ -424,11 +570,15 @@ export class World {
       }
       this.bus.emit('playerFell', { side, lives: this.lives });
     } else if (side === 'out') {
-      const coins = Math.round(BALANCE.reward.knockout * this.scale.coins * (f.giant ? 3 : 1));
+      const coins = Math.round(BALANCE.reward.knockout * this.scale.coins * this.coinMul(f));
       this.coins += coins;
       this.knockouts++;
       this.bus.emit('knockout', { fighter: f, coins });
     }
+  }
+
+  private coinMul(f: Fighter): number {
+    return (f.giant ? 3 : 1) * (ENEMIES[f.kind as EnemyKind]?.bonus ?? 1);
   }
 
   private onSplash(f: Fighter): void {
@@ -441,7 +591,7 @@ export class World {
     this.combo = this.time - this.lastFlushTime <= BALANCE.reward.comboWindow ? this.combo + 1 : 1;
     this.lastFlushTime = this.time;
     this.bestCombo = Math.max(this.bestCombo, this.combo);
-    const coins = Math.round(BALANCE.reward.flush * this.combo * this.scale.coins * (f.giant ? 3 : 1));
+    const coins = Math.round(BALANCE.reward.flush * this.combo * this.scale.coins * this.coinMul(f));
     this.coins += coins;
     this.knockouts++;
     this.flushes++;
@@ -463,9 +613,8 @@ export class World {
     }
     // Jump back onto the rim at the nearest point.
     if (f.fallSide === 'out') f.wetness = 0;
-    const ang = Math.atan2(f.z, f.x);
-    const to = ringPoint(ang);
-    f.spawn = { fx: f.x, fy: f.y, fz: f.z, tx: to.x, tz: to.z, dur: BALANCE.respawn.jumpDuration, peak: 4 };
+    const F = ringFrame(f.x, f.z, FA);
+    f.spawn = { style: 'jump', fx: f.x, fy: f.y, fz: f.z, tx: F.cx, tz: F.cz, dur: BALANCE.respawn.jumpDuration, peak: 4 };
     f.vx = f.vz = f.vy = 0;
     f.mx = f.mz = f.wx = f.wz = 0;
     f.stun = 0;
@@ -476,6 +625,7 @@ export class World {
 
   private resolveCollisions(): void {
     const list = this.fighters.filter((f) => f.state === 'active');
+    const SP = BALANCE.spring;
     for (let i = 0; i < list.length; i++) {
       for (let j = i + 1; j < list.length; j++) {
         const a = list[i];
@@ -498,11 +648,27 @@ export class World {
         // Only impulse velocity counts, so simply walking into someone doesn't launch them.
         const vrel = (b.vx - a.vx) * nx + (b.vz - a.vz) * nz;
         if (vrel < 0) {
-          const j = (-(1 + BALANCE.physics.restitution) * vrel) / (1 / a.mass + 1 / b.mass);
-          a.vx -= (nx * j) / a.mass;
-          a.vz -= (nz * j) / a.mass;
-          b.vx += (nx * j) / b.mass;
-          b.vz += (nz * j) / b.mass;
+          const j2 = (-(1 + BALANCE.physics.restitution) * vrel) / (1 / a.mass + 1 / b.mass);
+          a.vx -= (nx * j2) / a.mass;
+          a.vz -= (nz * j2) / a.mass;
+          b.vx += (nx * j2) / b.mass;
+          b.vz += (nz * j2) / b.mass;
+        }
+        // Rubber band: boing!
+        for (const [s, o, sign] of [
+          [a, b, 1],
+          [b, a, -1],
+        ] as const) {
+          if (s.kind === 'player' || !ENEMIES[s.kind].bouncy || s.ai.springCd > 0 || s.stun > 0) continue;
+          s.ai.springCd = SP.cooldown;
+          const k = SP.kb * (1 + o.wetness / 200);
+          o.vx += (nx * sign * k) / o.mass;
+          o.vz += (nz * sign * k) / o.mass;
+          o.vy = Math.max(o.vy, 3.5);
+          o.stun = Math.max(o.stun, 0.2);
+          s.vx -= nx * sign * SP.selfKb;
+          s.vz -= nz * sign * SP.selfKb;
+          this.bus.emit('spring', { fighter: s });
         }
       }
     }
@@ -543,6 +709,151 @@ export class World {
     if (removed.size) this.peels = this.peels.filter((p) => !removed.has(p.id));
   }
 
+  // ---------- arena events ----------
+
+  startEvent(kind: ArenaEventKind): void {
+    const E = BALANCE.events;
+    this.event = { kind, t: 0, dur: E[kind].duration };
+    this.lastEvent = kind;
+    if (kind === 'brush') {
+      this.brush = { t: this.player.rt + Math.PI, dir: this.rng() < 0.5 ? 1 : -1, hit: new Set() };
+    } else if (kind === 'duckRain') {
+      this.duckTimer = 0;
+    } else if (kind === 'dance') {
+      for (const e of this.enemies()) {
+        e.windupT = 0;
+        e.ai.lunging = false;
+      }
+    }
+    this.bus.emit('arenaEvent', { kind });
+  }
+
+  private endEvent(): void {
+    const ev = this.event;
+    if (!ev) return;
+    this.event = null;
+    this.brush = null;
+    this.eventTimer = BALANCE.events.every[0] + this.rng() * (BALANCE.events.every[1] - BALANCE.events.every[0]);
+    this.bus.emit('arenaEventEnd', { kind: ev.kind });
+  }
+
+  private updateEvents(dt: number): void {
+    if (this.state !== 'playing') {
+      if (this.event) this.endEvent();
+      return;
+    }
+    const ev = this.event;
+    if (!ev) {
+      if (!this.eventsOn) return;
+      this.eventTimer -= dt;
+      if (this.eventTimer > 0 || this.aliveEnemies() === 0) return;
+      const pool = EVENT_KINDS.filter((k) => k !== this.lastEvent);
+      this.startEvent(pool[Math.floor(this.rng() * pool.length)]);
+      return;
+    }
+    ev.t += dt;
+    const E = BALANCE.events;
+    switch (ev.kind) {
+      case 'duckRain': {
+        this.duckTimer -= dt;
+        if (this.duckTimer <= 0) {
+          this.duckTimer = E.duckRain.every;
+          this.dropDuck();
+        }
+        break;
+      }
+      case 'brush': {
+        const b = this.brush!;
+        const B = E.brush;
+        b.t = wrapAngle(b.t + b.dir * B.speed * dt);
+        for (const f of this.fighters) {
+          if (f.state !== 'active' || b.hit.has(f.id)) continue;
+          if (Math.abs(wrapAngle(f.rt - b.t)) * MEAN_R > B.width || Math.abs(f.rd) > RING.halfWidth + 0.6) continue;
+          b.hit.add(f.id);
+          // Swept along and outward.
+          const tx = -f.rnz * b.dir;
+          const tz = f.rnx * b.dir;
+          const dx = tx * 0.75 + f.rnx * 0.65;
+          const dz = tz * 0.75 + f.rnz * 0.65;
+          const l = Math.hypot(dx, dz);
+          this.hit(null, f, B.dmg, B.kb, { x: dx / l, z: dz / l });
+        }
+        break;
+      }
+      case 'dance': {
+        const left = ev.dur - ev.t;
+        for (const e of this.enemies()) {
+          if (e.state !== 'active') continue;
+          e.stun = Math.max(e.stun, Math.min(left, 0.3));
+          e.wx = e.wz = 0;
+        }
+        break;
+      }
+      default:
+        break;
+    }
+    if (ev.t >= ev.dur) this.endEvent();
+  }
+
+  private dropDuck(): void {
+    const E = BALANCE.events.duckRain;
+    const p = this.player;
+    let t: number;
+    let d: number;
+    if (this.rng() < 0.35 && p.state === 'active') {
+      t = p.rt + (this.rng() - 0.5) * 0.3;
+      d = p.rd + (this.rng() - 0.5) * 1.2;
+    } else {
+      // Mostly where the enemies are, so ducks help more than they hurt.
+      const foes = this.fighters.filter((f) => f.kind !== 'player' && f.state === 'active');
+      const target = foes.length && this.rng() < 0.7 ? foes[Math.floor(this.rng() * foes.length)] : null;
+      t = target ? target.rt + (this.rng() - 0.5) * 0.15 : this.rng() * Math.PI * 2;
+      d = target ? target.rd + (this.rng() - 0.5) * 0.8 : (this.rng() - 0.5) * 2 * RING.halfWidth;
+    }
+    d = Math.max(-RING.halfWidth, Math.min(RING.halfWidth, d));
+    const pos = ringPos(t, d);
+    this.ducks.push({ id: this.nextDuckId++, x: pos.x, z: pos.z, y: E.height, vy: 0, warn: E.warn });
+  }
+
+  private updateDucks(dt: number): void {
+    if (!this.ducks.length) return;
+    const E = BALANCE.events.duckRain;
+    const g = BALANCE.physics.gravity;
+    const keep: Duck[] = [];
+    for (const duck of this.ducks) {
+      if (duck.warn > 0) {
+        duck.warn -= dt;
+        keep.push(duck);
+        continue;
+      }
+      duck.vy -= g * dt;
+      duck.y += duck.vy * dt;
+      const ground = surfaceY(ringFrame(duck.x, duck.z).d);
+      if (duck.y > ground) {
+        keep.push(duck);
+        continue;
+      }
+      for (const f of this.fighters) {
+        if (f.state !== 'active') continue;
+        const dist = Math.hypot(f.x - duck.x, f.z - duck.z);
+        if (dist > E.radius + f.radius) continue;
+        let dx = f.x - duck.x;
+        let dz = f.z - duck.z;
+        const l = Math.hypot(dx, dz);
+        if (l < 1e-3) {
+          dx = f.rnx;
+          dz = f.rnz;
+        } else {
+          dx /= l;
+          dz /= l;
+        }
+        this.hit(null, f, E.dmg, E.kb, { x: dx, z: dz });
+      }
+      this.bus.emit('duckLand', { x: duck.x, y: ground, z: duck.z });
+    }
+    this.ducks = keep;
+  }
+
   // ---------- flow ----------
 
   private updateWaves(dt: number): void {
@@ -555,14 +866,17 @@ export class World {
       }
       return;
     }
-    if (this.fighters.some((f) => f.kind !== 'player' && f.state !== 'gone')) return;
+    const alive = this.aliveEnemies();
+    const last = this.waveIndex + 1 >= this.level.waves.length;
+    // Keep the action going: the next wave pours in while the last few of this one are still around.
+    if (alive > (last || this.waveIndex < 0 ? 0 : BALANCE.waveOverlap)) return;
     this.waveDelay -= dt;
     if (this.waveDelay > 0) return;
-    if (this.waveIndex + 1 < this.level.waves.length) {
+    if (!last) {
       this.waveIndex++;
       this.spawnQueue = [...this.level.waves[this.waveIndex].enemies];
       this.spawnTimer = 0;
-      this.waveDelay = 1.2;
+      this.waveDelay = BALANCE.waveDelay;
       this.bus.emit('wave', { index: this.waveIndex, total: this.level.waves.length });
     } else {
       this.state = 'won';
@@ -585,9 +899,11 @@ function tickTimers(f: Fighter, dt: number): void {
   f.attackCd = Math.max(0, f.attackCd - dt);
   f.attackT = Math.max(0, f.attackT - dt);
   f.dashT = Math.max(0, f.dashT - dt);
+  if (f.dashT <= 0) f.ai.lunging = false;
   f.dashCd = Math.max(0, f.dashCd - dt);
   f.invuln = Math.max(0, f.invuln - dt);
   f.slipT = Math.max(0, f.slipT - dt);
   f.wetSlow = Math.max(0, f.wetSlow - dt);
   f.hitFlash = Math.max(0, f.hitFlash - dt);
+  f.ai.springCd = Math.max(0, f.ai.springCd - dt);
 }
