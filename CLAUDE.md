@@ -20,6 +20,7 @@ npm run build      # прод-сборка в dist/
 npm run build:all  # сборки под все площадки (dist/<platform>/)
 npm run test       # vitest
 npm run lint
+npm run deploy     # сборка + выкладка dist/ в ветку gh-pages (GitHub Pages, ссылка для игры)
 ```
 Если скрипта ещё нет — создай его, когда понадобится, и обнови этот список.
 
