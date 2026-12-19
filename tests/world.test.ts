@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { RING, edgeSide, surfaceY } from '../src/arena/ring';
+import { RING, edgeSide, surfaceSlope, surfaceY } from '../src/arena/ring';
 import { knockback } from '../src/combat/combat';
 import { EventBus } from '../src/core/EventBus';
 import type { GameEvents } from '../src/core/events';
@@ -67,6 +67,63 @@ describe('world', () => {
     expect(world.lives).toBe(2);
     expect(p.state).toBe('active');
     expect(edgeSide(Math.hypot(p.x, p.z))).toBeNull();
+  });
+});
+
+describe('physics', () => {
+  it('movement has inertia: speed ramps up instead of snapping', () => {
+    const { world } = makeWorld();
+    const p = world.player;
+    // Run along the rim (tangent at the start angle π/4).
+    const input = { mx: -Math.SQRT1_2, mz: Math.SQRT1_2, attack: false, dash: false };
+    world.step(STEP, input);
+    expect(Math.hypot(p.mx, p.mz)).toBeGreaterThan(0);
+    expect(Math.hypot(p.mx, p.mz)).toBeLessThan(p.speed * 0.5);
+    for (let i = 0; i < 30; i++) world.step(STEP, input);
+    expect(Math.hypot(p.mx, p.mz)).toBeGreaterThan(p.speed * 0.95);
+  });
+
+  it('holding "along the rim" circles it without drifting off', () => {
+    const { world } = makeWorld();
+    const p = world.player;
+    let a = Math.atan2(p.z, p.x);
+    for (let i = 0; i < 60 * 12; i++) {
+      // Like the game: the direction is rebuilt once per (30 fps) frame, so it is a step stale.
+      if (i % 2 === 0) a = Math.atan2(p.z, p.x);
+      world.step(STEP, { mx: -Math.sin(a), mz: Math.cos(a), attack: false, dash: false, basisAngle: a });
+      world.fighters = [p]; // no enemies to bump into
+    }
+    expect(world.lives).toBe(3);
+    expect(Math.abs(Math.hypot(p.x, p.z) - RING.R)).toBeLessThan(0.05);
+  });
+
+  it('the curved rim rolls a standing fighter toward the nearer edge', () => {
+    const { world } = makeWorld();
+    const e = world.spawnEnemy('banana', { angle: Math.PI, instant: true });
+    e.stun = 10;
+    e.x = e.px = -(RING.R + 0.6);
+    for (let i = 0; i < 30; i++) world.step(STEP, NO_INPUT);
+    expect(-e.x).toBeGreaterThan(RING.R + 0.6);
+    expect(surfaceSlope(RING.R)).toBeCloseTo(0);
+    expect(surfaceSlope(RING.R + 1)).toBeLessThan(0);
+  });
+
+  it('a flying fighter passes momentum to the one it hits', () => {
+    const { world } = makeWorld();
+    const a = world.spawnEnemy('banana', { angle: Math.PI, instant: true });
+    const b = world.spawnEnemy('banana', { angle: Math.PI - 0.15, instant: true });
+    a.stun = b.stun = 10;
+    const tx = -Math.sin(Math.PI);
+    const tz = Math.cos(Math.PI);
+    // Throw a along the rim toward b.
+    a.vx = -tx * 8;
+    a.vz = -tz * 8;
+    let maxB = 0;
+    for (let i = 0; i < 20; i++) {
+      world.step(STEP, NO_INPUT);
+      maxB = Math.max(maxB, Math.hypot(b.vx, b.vz));
+    }
+    expect(maxB).toBeGreaterThan(2);
   });
 });
 

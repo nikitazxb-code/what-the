@@ -11,8 +11,8 @@ import type { World } from '../../core/World';
  */
 export function updateEnemy(w: World, f: Fighter, dt: number): void {
   const def = ENEMIES[f.kind as EnemyKind];
-  f.mx = 0;
-  f.mz = 0;
+  f.wx = 0;
+  f.wz = 0;
 
   if (def.panics) updatePanicTimers(w, f, dt);
   if (f.ai.panicT > 0) {
@@ -133,14 +133,14 @@ function panicRun(w: World, f: Fighter, dt: number): void {
 
 function centreLine(r: number, ux: number, uz: number, strength: number): { x: number; z: number } {
   const off = r - RING.R;
-  const k = (Math.abs(off) > 0.45 ? 2.2 : 0.8) * strength;
+  const k = (Math.abs(off) > RING.halfWidth * 0.4 ? 2.2 : 0.8) * strength;
   return { x: -ux * off * k, z: -uz * off * k };
 }
 
 function move(f: Fighter, ax: number, az: number, speed: number): void {
   const l = Math.hypot(ax, az);
   if (l < 1e-4) return;
-  f.mx = (ax / l) * speed;
-  f.mz = (az / l) * speed;
-  f.facing = Math.atan2(f.mz, f.mx);
+  f.wx = (ax / l) * speed;
+  f.wz = (az / l) * speed;
+  f.facing = Math.atan2(f.wz, f.wx);
 }

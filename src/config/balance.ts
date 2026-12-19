@@ -1,9 +1,24 @@
 /** All gameplay numbers live here. Tune feel only in this file (enemy stats: enemies.ts). */
 export const BALANCE = {
-  player: { speed: 4.2, power: 1, softness: 1, mass: 0.8, radius: 0.36, lives: 3 },
+  player: { speed: 4.8, power: 1, softness: 1, mass: 0.8, radius: 0.36, lives: 3 },
   slap: { range: 0.75, arcDeg: 150, dmg: 9, baseKb: 5.5, cooldown: 0.3, duration: 0.18 },
   dash: { speed: 9, duration: 0.18, cooldown: 0.8, dmg: 5, baseKb: 4.5 },
-  physics: { friction: 6, slipFriction: 1.2, gravity: 30, kbStun: 0.22 },
+  physics: {
+    friction: 6,
+    slipFriction: 1.2,
+    /** Impulse friction while airborne (hop > 0): knocked-up fighters fly a bit farther. */
+    airFriction: 2.5,
+    gravity: 30,
+    kbStun: 0.22,
+    /** How fast controlled velocity reaches the wished one (1/s): on the ground, in the air, on a peel. */
+    accel: 13,
+    airAccel: 3.5,
+    slipAccel: 1.5,
+    /** Share of gravity that rolls fighters down the curved rim toward its edges. */
+    slope: 0.08,
+    /** Bounciness of fighter-vs-fighter bumps (impulse velocity only). */
+    restitution: 0.45,
+  },
   peel: { life: 10, radius: 0.3, slipKb: 7, slipStun: 0.7, grace: 1.2, every: [5, 9] as [number, number], max: 3 },
   panic: { chancePerSec: 0.18, duration: 2.2, cooldown: 4, speedMul: 1.7, turnEvery: 0.45, dmg: 6, baseKb: 4.5 },
   reward: { knockout: 10, flush: 20, comboWindow: 3, perLevel: 0.1 },

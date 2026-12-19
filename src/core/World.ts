@@ -1,5 +1,5 @@
 import { BALANCE } from '../config/balance';
-import { RING, bowlRadius, edgeSide, ringPoint, surfaceY, type Side } from '../arena/ring';
+import { RING, bowlRadius, edgeSide, ringPoint, surfaceSlope, surfaceY, type Side } from '../arena/ring';
 import { dirTo, distance, inArc, knockback, wrapAngle } from '../combat/combat';
 import { createFighter, setState, type EnemyKind, type Fighter } from '../entities/fighter';
 import { updateEnemy } from '../entities/enemies/chaser';
@@ -14,6 +14,11 @@ export interface SimInput {
   mz: number;
   attack: boolean;
   dash: boolean;
+  /**
+   * Ring angle the direction was built from (rim-relative controls). The sim turns the direction by
+   * how far the player has moved around the ring since, so a held key keeps following the rim.
+   */
+  basisAngle?: number;
 }
 
 export const NO_INPUT: SimInput = { mx: 0, mz: 0, attack: false, dash: false };
@@ -97,7 +102,7 @@ export class World {
     }
 
     if (this.state === 'playing') this.updatePlayer(input);
-    else this.player.mx = this.player.mz = 0;
+    else this.player.wx = this.player.wz = 0;
 
     for (const f of this.fighters) {
       if (f.kind !== 'player' && f.state === 'active') updateEnemy(this, f, dt);
@@ -157,7 +162,7 @@ export class World {
       f.z = f.pz = to.z;
     } else {
       const a = this.rng() * Math.PI * 2;
-      const rr = this.rng() * 1.2;
+      const rr = this.rng() * RING.bowlRadiusAtWater * 0.4;
       f.x = f.px = Math.cos(a) * rr;
       f.z = f.pz = Math.sin(a) * rr;
       f.y = f.py = RING.waterY;
@@ -175,11 +180,17 @@ export class World {
   private updatePlayer(input: SimInput): void {
     const p = this.player;
     if (p.state !== 'active') {
-      p.mx = p.mz = 0;
+      p.wx = p.wz = 0;
       return;
     }
     let ix = input.mx;
     let iz = input.mz;
+    if (input.basisAngle !== undefined && Math.hypot(p.x, p.z) > RING.R * 0.5) {
+      const d = wrapAngle(Math.atan2(p.z, p.x) - input.basisAngle);
+      const c = Math.cos(d);
+      const s = Math.sin(d);
+      [ix, iz] = [ix * c - iz * s, ix * s + iz * c];
+    }
     const len = Math.hypot(ix, iz);
     if (len > 1) {
       ix /= len;
@@ -188,11 +199,11 @@ export class World {
     const canAct = p.stun <= 0;
     const speed = p.speed * (p.wetSlow > 0 ? BALANCE.wet.slowFactor : 1);
     if (canAct) {
-      p.mx = ix * speed;
-      p.mz = iz * speed;
+      p.wx = ix * speed;
+      p.wz = iz * speed;
       if (len > 0.1) p.facing = Math.atan2(iz, ix);
     } else {
-      p.mx = p.mz = 0;
+      p.wx = p.wz = 0;
     }
 
     const S = BALANCE.slap;
@@ -279,12 +290,54 @@ export class World {
         return;
       }
       case 'active': {
-        const fr = f.slipT > 0 ? BALANCE.physics.slipFriction : BALANCE.physics.friction;
+        const P = BALANCE.physics;
+        const airborne = f.hop > 0.02;
+        const fr = f.slipT > 0 ? P.slipFriction : airborne ? P.airFriction : P.friction;
         const k = Math.exp(-fr * dt);
         f.vx *= k;
         f.vz *= k;
-        f.x += (f.mx + f.vx) * dt;
-        f.z += (f.mz + f.vz) * dt;
+        // Controlled velocity has inertia: fighters speed up, brake and turn smoothly.
+        const acc = f.slipT > 0 ? P.slipAccel : airborne ? P.airAccel : P.accel;
+        const ka = 1 - Math.exp(-acc * dt);
+        f.mx += (f.wx - f.mx) * ka;
+        f.mz += (f.wz - f.mz) * ka;
+        if (!airborne) {
+          // The rim is a curved tube: gravity rolls fighters toward the nearest edge.
+          const r0 = Math.hypot(f.x, f.z);
+          if (r0 > 1e-4) {
+            const a = -g * P.slope * surfaceSlope(r0) * dt;
+            f.vx += (f.x / r0) * a;
+            f.vz += (f.z / r0) * a;
+          }
+        }
+        // Running is rim-relative: the controlled part of the motion is applied in the ring's polar
+        // coordinates and its velocity turns with the fighter, so running "along the rim" follows the
+        // curve instead of drifting off on a tangent. Impulses (hits, dashes, slips) fly straight.
+        const rr = Math.hypot(f.x, f.z);
+        let da = 0;
+        if (rr > 1e-3) {
+          const ux = f.x / rr;
+          const uz = f.z / rr;
+          const vr = f.mx * ux + f.mz * uz;
+          const vt = -f.mx * uz + f.mz * ux;
+          const a1 = Math.atan2(uz, ux) + (vt * dt) / rr;
+          const r1 = rr + vr * dt;
+          da = (vt * dt) / rr;
+          f.x = Math.cos(a1) * r1;
+          f.z = Math.sin(a1) * r1;
+        } else {
+          f.x += f.mx * dt;
+          f.z += f.mz * dt;
+        }
+        f.x += f.vx * dt;
+        f.z += f.vz * dt;
+        if (da !== 0) {
+          const c = Math.cos(da);
+          const sn = Math.sin(da);
+          const mx = f.mx * c - f.mz * sn;
+          f.mz = f.mx * sn + f.mz * c;
+          f.mx = mx;
+        }
         f.vy -= g * dt;
         f.hop += f.vy * dt;
         if (f.hop <= 0) {
@@ -358,7 +411,7 @@ export class World {
   private startFall(f: Fighter, side: Side): void {
     f.vx += f.mx;
     f.vz += f.mz;
-    f.mx = f.mz = 0;
+    f.mx = f.mz = f.wx = f.wz = 0;
     f.vy = Math.max(f.vy, 3);
     f.fallSide = side;
     f.windupT = 0;
@@ -414,6 +467,7 @@ export class World {
     const to = ringPoint(ang);
     f.spawn = { fx: f.x, fy: f.y, fz: f.z, tx: to.x, tz: to.z, dur: BALANCE.respawn.jumpDuration, peak: 4 };
     f.vx = f.vz = f.vy = 0;
+    f.mx = f.mz = f.wx = f.wz = 0;
     f.stun = 0;
     f.fallSide = null;
     setState(f, 'spawning');
@@ -432,12 +486,24 @@ export class World {
         const min = a.radius + b.radius;
         if (d >= min || d < 1e-4) continue;
         const overlap = min - d;
+        const nx = dx / d;
+        const nz = dz / d;
         const wa = b.mass / (a.mass + b.mass);
         const wb = 1 - wa;
-        a.x -= (dx / d) * overlap * wa;
-        a.z -= (dz / d) * overlap * wa;
-        b.x += (dx / d) * overlap * wb;
-        b.z += (dz / d) * overlap * wb;
+        a.x -= nx * overlap * wa;
+        a.z -= nz * overlap * wa;
+        b.x += nx * overlap * wb;
+        b.z += nz * overlap * wb;
+        // Momentum transfer for flying bodies: a knocked-back fighter bowls others over.
+        // Only impulse velocity counts, so simply walking into someone doesn't launch them.
+        const vrel = (b.vx - a.vx) * nx + (b.vz - a.vz) * nz;
+        if (vrel < 0) {
+          const j = (-(1 + BALANCE.physics.restitution) * vrel) / (1 / a.mass + 1 / b.mass);
+          a.vx -= (nx * j) / a.mass;
+          a.vz -= (nz * j) / a.mass;
+          b.vx += (nx * j) / b.mass;
+          b.vz += (nz * j) / b.mass;
+        }
       }
     }
   }

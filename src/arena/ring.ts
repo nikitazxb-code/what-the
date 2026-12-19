@@ -5,16 +5,16 @@
  */
 export const RING = {
   /** Radius of the rim's centre line. */
-  R: 6,
+  R: 9,
   /** Walkable half-width of the rim. */
-  halfWidth: 1.0,
+  halfWidth: 1.35,
   /** Torus tube radius (before flattening). */
-  tube: 1.15,
+  tube: 1.55,
   /** Vertical squash of the torus. */
   flatten: 0.45,
   waterY: -2.6,
   floorY: -9,
-  bowlRadiusAtWater: 3.0,
+  bowlRadiusAtWater: 4.6,
 } as const;
 
 export type Side = 'in' | 'out';
@@ -26,6 +26,15 @@ export function surfaceY(r: number): number {
   const q = t * t - d * d;
   if (q <= 0) return -RING.flatten * t;
   return RING.flatten * (Math.sqrt(q) - t);
+}
+
+/** dY/dr of the rim surface: 0 on the centre line, negative toward the outer edge. */
+export function surfaceSlope(r: number): number {
+  const d = r - RING.R;
+  const t = RING.tube;
+  const q = t * t - d * d;
+  if (q <= 1e-4) return 0;
+  return (-RING.flatten * d) / Math.sqrt(q);
 }
 
 /** Which edge a point at distance r has crossed, or null if still on the rim. */

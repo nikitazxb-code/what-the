@@ -42,9 +42,12 @@ export interface Fighter {
   /** Impulse (knockback / dash / slip) velocity, decays with friction. */
   vx: number;
   vz: number;
-  /** Controlled movement velocity. */
+  /** Controlled movement velocity; eases toward the wished velocity (wx, wz). */
   mx: number;
   mz: number;
+  /** Wished movement velocity, set by input or AI each step. */
+  wx: number;
+  wz: number;
   vy: number;
   /** Height above the rim surface. */
   hop: number;
@@ -105,6 +108,8 @@ export function createFighter(kind: FighterKind, name: string, giant = false): F
     vz: 0,
     mx: 0,
     mz: 0,
+    wx: 0,
+    wz: 0,
     vy: 0,
     hop: 0,
     facing: 0,

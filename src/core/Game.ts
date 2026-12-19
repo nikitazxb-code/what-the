@@ -157,12 +157,13 @@ export class Game {
 
   private readInput(): SimInput {
     const i = this.input.read();
-    const { right, fwd } = this.renderer.groundBasis();
+    const { right, fwd, angle } = this.renderer.groundBasis();
     return {
       mx: right.x * i.x + fwd.x * i.y,
       mz: right.z * i.x + fwd.z * i.y,
       attack: i.attack,
       dash: i.dash,
+      basisAngle: angle,
     };
   }
 

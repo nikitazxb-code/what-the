@@ -3,13 +3,19 @@ import { RING, bowlRadius } from '../arena/ring';
 import { canvasTexture, outlineMaterial, outlined, toon } from './materials';
 
 export interface ToiletView {
-  update(dt: number, time: number): void;
+  /** camAngle: camera azimuth, atan2(z, x) of its position; used to fade the tank when it blocks the view. */
+  update(dt: number, time: number, camAngle: number): void;
   /** Spin the water hard for a moment. */
   flush(strength?: number): void;
 }
 
 /** Direction from the centre to the tank (away from the camera). */
 const BACK = new THREE.Vector2(-Math.SQRT1_2, -Math.SQRT1_2);
+const BACK_ANGLE = Math.atan2(BACK.y, BACK.x);
+/** Decor was designed for a rim of radius 6; scale it with the arena. */
+const K = RING.R / 6;
+/** Half-size of the bathroom. */
+const ROOM = 13 * K;
 
 export function buildToilet(scene: THREE.Scene, lidSign: string): ToiletView {
   const porcelain = toon(0xffffff);
@@ -38,11 +44,11 @@ export function buildToilet(scene: THREE.Scene, lidSign: string): ToiletView {
     [RING.R + RING.tube * 0.85, -0.5],
     [RING.R + RING.tube * 0.6, -1.6],
     [RING.R * 0.9, -2.8],
-    [4.4, -4.0],
-    [3.4, -5.4],
-    [3.1, -7.0],
-    [3.4, -8.4],
-    [3.9, RING.floorY],
+    [4.4 * K, -4.0],
+    [3.4 * K, -5.4],
+    [3.1 * K, -7.0],
+    [3.4 * K, -8.4],
+    [3.9 * K, RING.floorY],
   ].map(([r, y]) => new THREE.Vector2(r, y));
   const outerGeo = new THREE.LatheGeometry(new THREE.SplineCurve(outerPts).getPoints(40), 96);
   const outer = new THREE.Mesh(outerGeo, toon(0xffffff, { side: THREE.DoubleSide }));
@@ -96,12 +102,14 @@ export function buildToilet(scene: THREE.Scene, lidSign: string): ToiletView {
     e.position.set(0.52, 0.55, z);
     duck.add(e);
   }
+  duck.scale.setScalar(1.3);
   scene.add(duck);
 
   // Tank, lid and flush button behind the rim.
   const back = new THREE.Group();
-  back.position.set(BACK.x * 8.9, 0, BACK.y * 8.9);
+  back.position.set(BACK.x * 8.9 * K, 0, BACK.y * 8.9 * K);
   back.rotation.y = Math.PI / 4;
+  back.scale.setScalar(K);
   scene.add(back);
   const tankGeo = new THREE.BoxGeometry(6, 5.5, 2.4, 1, 1, 1);
   const tank = new THREE.Mesh(tankGeo, porcelain);
@@ -169,8 +177,8 @@ export function buildToilet(scene: THREE.Scene, lidSign: string): ToiletView {
     ctx.stroke();
   });
   floorTex.wrapS = floorTex.wrapT = THREE.RepeatWrapping;
-  floorTex.repeat.set(30, 30);
-  const floor = new THREE.Mesh(new THREE.PlaneGeometry(160, 160), toon(0xffffff, { map: floorTex }));
+  floorTex.repeat.set(ROOM, ROOM);
+  const floor = new THREE.Mesh(new THREE.PlaneGeometry(ROOM * 2, ROOM * 2), toon(0xffffff, { map: floorTex }));
   floor.rotation.x = -Math.PI / 2;
   floor.position.y = RING.floorY;
   scene.add(floor);
@@ -183,33 +191,70 @@ export function buildToilet(scene: THREE.Scene, lidSign: string): ToiletView {
     ctx.strokeRect(0, 0, s, s);
   });
   wallTex.wrapS = wallTex.wrapT = THREE.RepeatWrapping;
-  wallTex.repeat.set(20, 10);
+  wallTex.repeat.set(ROOM, 10);
+  // Four walls facing inward: front faces only, so whichever wall is between
+  // the orbiting camera and the toilet is back-face culled and never blocks the view.
   const wallMat = toon(0xffffff, { map: wallTex });
-  const wallA = new THREE.Mesh(new THREE.PlaneGeometry(80, 40), wallMat);
-  wallA.position.set(0, RING.floorY + 20, -13);
-  scene.add(wallA);
-  const wallB = new THREE.Mesh(new THREE.PlaneGeometry(80, 40), wallMat);
-  wallB.rotation.y = Math.PI / 2;
-  wallB.position.set(-13, RING.floorY + 20, 0);
-  scene.add(wallB);
+  const wallGeo = new THREE.PlaneGeometry(ROOM * 2, 40);
+  for (let i = 0; i < 4; i++) {
+    const a = (i * Math.PI) / 2;
+    const wall = new THREE.Mesh(wallGeo, wallMat);
+    wall.rotation.y = a;
+    wall.position.set(Math.sin(a) * -ROOM, RING.floorY + 20, Math.cos(a) * -ROOM);
+    scene.add(wall);
+  }
 
-  const matGeo = new THREE.TorusGeometry(5.2, 0.9, 10, 48);
+  const matGeo = new THREE.TorusGeometry(5.2 * K, 0.9 * K, 10, 48);
   matGeo.rotateX(Math.PI / 2);
   matGeo.scale(1, 0.25, 1);
   const bathMat = new THREE.Mesh(matGeo, toon(0xff9ec4));
   bathMat.position.y = RING.floorY + 0.1;
   scene.add(bathMat);
 
+  // The tank gets its own fadeable materials; outline hulls are hidden while it is see-through.
+  const tankMats: THREE.Material[] = [];
+  const tankOutlines: THREE.Object3D[] = [];
+  back.traverse((o) => {
+    if (!(o instanceof THREE.Mesh || o instanceof THREE.LineSegments)) return;
+    const m = o.material as THREE.Material;
+    if (m.side === THREE.BackSide) {
+      tankOutlines.push(o);
+      return;
+    }
+    const c = m.clone();
+    // Materials that are see-through by design (the sign) stay transparent.
+    c.userData.alphaMap = m.transparent;
+    o.material = c;
+    tankMats.push(c);
+  });
+  let tankAlpha = 1;
+
   let spin = 0.4;
   let swirlBoost = 0;
   return {
-    update(dt, time) {
+    update(dt, time, camAngle) {
+      // Camera behind the tank → fade it so the arena stays visible.
+      const facing = Math.cos(camAngle - BACK_ANGLE);
+      const want = facing > 0.55 ? 0.12 : facing > 0.2 ? 1 - ((facing - 0.2) / 0.35) * 0.88 : 1;
+      tankAlpha += (want - tankAlpha) * (1 - Math.exp(-8 * dt));
+      const solid = tankAlpha > 0.98;
+      for (const m of tankMats) {
+        if (!m.userData.alphaMap && m.transparent === solid) {
+          // Opaque while solid: transparent sorting would draw the lid wrong.
+          m.transparent = !solid;
+          m.depthWrite = solid;
+          m.needsUpdate = true;
+        }
+        m.opacity = solid ? 1 : tankAlpha;
+      }
+      for (const o of tankOutlines) o.visible = solid;
+
       swirlBoost = Math.max(0, swirlBoost - dt * 1.2);
       spin = 0.4 + swirlBoost * 9;
       water.rotation.z += spin * dt;
       water.position.y = RING.waterY + Math.sin(time * 2) * 0.03 - swirlBoost * 0.15;
       const a = time * 0.25;
-      duck.position.set(Math.cos(a) * 1.9, RING.waterY + 0.15 + Math.sin(time * 2.4) * 0.05, Math.sin(a) * 1.9);
+      duck.position.set(Math.cos(a) * 1.9 * K, RING.waterY + 0.15 + Math.sin(time * 2.4) * 0.05, Math.sin(a) * 1.9 * K);
       duck.rotation.y = -a - Math.PI / 2 + swirlBoost * time * 6;
       duck.rotation.z = Math.sin(time * 1.7) * 0.08;
     },
