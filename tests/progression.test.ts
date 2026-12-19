@@ -59,10 +59,12 @@ describe('hero XP', () => {
   it('a win is worth more than a loss', () => {
     expect(levelXp(5, 1, true, 3)).toBeGreaterThan(levelXp(5, 1, false, 3));
   });
-  it('the first two levels are about enough for the dash (stage 2)', () => {
+  it('the first three levels are about enough for the dash (stage 2)', () => {
     const lvl1 = levelXp(8, 2, true, 1);
     const lvl2 = levelXp(10, 3, true, 2);
-    expect(addXp(1, 0, lvl1 + lvl2).level).toBeGreaterThanOrEqual(3);
+    const lvl3 = levelXp(12, 3, true, 3);
+    expect(addXp(1, 0, lvl1 + lvl2).level).toBeLessThan(3);
+    expect(addXp(1, 0, lvl1 + lvl2 + lvl3).level).toBeGreaterThanOrEqual(3);
   });
 });
 

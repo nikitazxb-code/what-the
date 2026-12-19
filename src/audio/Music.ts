@@ -21,6 +21,12 @@ export class Music {
     if (!this.muted) void this.el.play().catch(() => undefined);
   }
 
+  /** Stop the theme (boss fights bring their own song); play() brings it back. */
+  stop(): void {
+    this.wanted = false;
+    this.el?.pause();
+  }
+
   setMuted(m: boolean): void {
     this.muted = m;
     if (!this.el) return;

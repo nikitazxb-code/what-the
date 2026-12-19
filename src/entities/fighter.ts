@@ -1,9 +1,11 @@
 import { BALANCE } from '../config/balance';
+import { BOSS } from '../config/bosses';
 import { ENEMIES, GIANT } from '../config/enemies';
 import type { Side } from '../arena/ring';
 
-export type EnemyKind = 'banana' | 'match' | 'dumpling' | 'crumb' | 'sock' | 'pickle' | 'rubber' | 'roach';
-export type FighterKind = 'player' | EnemyKind;
+export type EnemyKind = 'banana' | 'match' | 'dumpling' | 'crumb' | 'sock' | 'pickle' | 'rubber' | 'roach' | 'qtip' | 'plug';
+/** 'boss': Shkibidon (see config/bosses.ts, entities/bosses/). */
+export type FighterKind = 'player' | EnemyKind | 'boss';
 
 /**
  * spawning – jumping onto the rim (from water or after respawn)
@@ -117,7 +119,7 @@ export interface Fighter {
 let nextId = 1;
 
 export function createFighter(kind: FighterKind, name: string, giant = false): Fighter {
-  const s = kind === 'player' ? { ...BALANCE.player, radius: BALANCE.player.radius } : ENEMIES[kind];
+  const s = kind === 'player' ? { ...BALANCE.player, radius: BALANCE.player.radius } : kind === 'boss' ? BOSS.body : ENEMIES[kind];
   const g = giant ? GIANT : null;
   return {
     id: nextId++,

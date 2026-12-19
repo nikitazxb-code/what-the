@@ -4,6 +4,8 @@ import { CAMERA } from '../config/camera';
 import { BALANCE } from '../config/balance';
 import { STAGES } from '../entities/player/stages';
 import type { World } from '../core/World';
+import type { BossState } from '../entities/bosses/shkibidon';
+import { BEAT } from '../entities/bosses/shkibidon';
 import type { Fighter } from '../entities/fighter';
 import { wrapAngle } from '../combat/combat';
 import { t } from '../i18n';
@@ -18,6 +20,9 @@ import {
   buildPaperPlane,
   buildPickle,
   buildRoach,
+  buildQtip,
+  buildPlug,
+  buildShkibidon,
   buildRubber,
   buildSock,
   type CharParts,
@@ -35,6 +40,9 @@ const BUILDERS: Record<Fighter['kind'], () => CharParts> = {
   pickle: buildPickle,
   rubber: buildRubber,
   roach: buildRoach,
+  qtip: buildQtip,
+  plug: buildPlug,
+  boss: buildShkibidon,
 };
 
 interface DuckView {
@@ -42,7 +50,10 @@ interface DuckView {
   marker: THREE.Mesh;
 }
 
-const DISCO = [0xff5fd2, 0x5fe0ff, 0xffe14d, 0x7dff9b, 0xff8a1f];
+/** Disco palette: fully saturated, club-bright. */
+const DISCO = [0xff0090, 0x00e5ff, 0xffe600, 0x2bff4a, 0xff5a00, 0x8c1aff];
+const SKY = 0xbfe9ff;
+const DISCO_SKY = 0x1a0633;
 
 interface CharView extends CharParts {
   shadow: THREE.Mesh;
@@ -91,14 +102,27 @@ export class GameRenderer {
   private readonly frame = newFrame();
   private readonly duckViews = new Map<number, DuckView>();
   private readonly markerGeo = new THREE.RingGeometry(0.75, 1, 28);
+  private bossState: BossState | null = null;
+  private readonly spitViews = new Map<number, { blob: THREE.Mesh; marker: THREE.Mesh }>();
+  private readonly spitGeo = new THREE.SphereGeometry(0.32, 14, 10);
+  private readonly spitMat = new THREE.MeshToonMaterial({ color: 0x3fd0ff, emissive: 0x0a4a66 });
+  private readonly spitMarkerMat = new THREE.MeshBasicMaterial({ color: 0x3fb0ff, transparent: true, opacity: 0.85, depthWrite: false });
   private readonly markerMat = new THREE.MeshBasicMaterial({ color: 0xff3d6e, transparent: true, opacity: 0.8, depthWrite: false });
   private readonly brush: THREE.Group;
   private brushK = 0;
   private readonly disco: THREE.Group;
   private discoK = 0;
   private soapK = 0;
+  /** Giant bath plug sitting in the drain while it is plugged. */
+  private readonly drainPlug: THREE.Group;
+  private plugK = 0;
   private readonly hemi: THREE.HemisphereLight;
   private readonly discoColor = new THREE.Color();
+  private readonly sun: THREE.DirectionalLight;
+  /** Coloured party spotlights circling the rim; always in the scene (intensity 0) so shaders never recompile. */
+  private readonly partyLights: THREE.PointLight[] = [];
+  private readonly sky = new THREE.Color(SKY);
+  private readonly tmpColor = new THREE.Color();
   private punch = 0;
   private dancing = false;
   private zoomNow = 1;
@@ -111,13 +135,19 @@ export class GameRenderer {
   constructor(canvas: HTMLCanvasElement, private readonly labels: HTMLElement) {
     this.gl = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
     this.gl.setPixelRatio(Math.min(window.devicePixelRatio, 2));
-    this.scene.background = new THREE.Color(0xbfe9ff);
+    this.scene.background = this.sky;
 
     this.hemi = new THREE.HemisphereLight(0xffffff, 0x9ab8d0, 1.4);
     this.scene.add(this.hemi);
     const sun = new THREE.DirectionalLight(0xffffff, 2.2);
     sun.position.set(6, 14, 9);
     this.scene.add(sun);
+    this.sun = sun;
+    for (let i = 0; i < 3; i++) {
+      const l = new THREE.PointLight(DISCO[i], 0, 14, 1.2);
+      this.partyLights.push(l);
+      this.scene.add(l);
+    }
 
     this.placeCamera(0);
 
@@ -126,6 +156,9 @@ export class GameRenderer {
     this.brush = buildBrush();
     this.brush.visible = false;
     this.scene.add(this.brush);
+    this.drainPlug = buildPlug().group;
+    this.drainPlug.visible = false;
+    this.scene.add(this.drainPlug);
     this.disco = buildDiscoBall();
     this.disco.visible = false;
     this.scene.add(this.disco);
@@ -262,6 +295,7 @@ export class GameRenderer {
     this.time += dt;
     this.followPlayer(world, dt);
     this.dancing = world.event?.kind === 'dance';
+    this.bossState = world.boss;
     this.shake = Math.max(0, this.shake - dt * 2.5);
     this.placeCamera(this.shake * this.shake);
     const seen = new Set<number>();
@@ -305,9 +339,38 @@ export class GameRenderer {
 
     this.syncPlanes(world, alpha);
     this.syncDucks(world);
+    this.syncSpits(world);
     this.syncHazards(world, dt);
     this.toilet.update(dt, this.time, this.camAz);
     this.particles.update(dt);
+  }
+
+  private syncSpits(world: World): void {
+    const seen = new Set<number>();
+    for (const sp of world.spits) {
+      seen.add(sp.id);
+      let v = this.spitViews.get(sp.id);
+      if (!v) {
+        const blob = new THREE.Mesh(this.spitGeo, this.spitMat);
+        const marker = new THREE.Mesh(this.markerGeo, this.spitMarkerMat);
+        marker.rotation.x = -Math.PI / 2;
+        const fr = ringFrame(sp.tx, sp.tz, this.frame);
+        marker.position.set(sp.tx, (Math.abs(fr.d) <= RING.halfWidth + 0.3 ? surfaceY(fr.d) : RING.waterY) + 0.05, sp.tz);
+        marker.scale.setScalar(0.9);
+        this.scene.add(blob, marker);
+        v = { blob, marker };
+        this.spitViews.set(sp.id, v);
+      }
+      v.blob.position.set(sp.x, sp.y, sp.z);
+      const sq = 1 + Math.sin(this.time * 30 + sp.id) * 0.12;
+      v.blob.scale.set(sq, 2 - sq, sq);
+      v.marker.scale.setScalar(0.9 * (1 + Math.sin(this.time * 16) * 0.1));
+    }
+    for (const [id, v] of this.spitViews) {
+      if (seen.has(id)) continue;
+      this.scene.remove(v.blob, v.marker);
+      this.spitViews.delete(id);
+    }
   }
 
   private syncDucks(world: World): void {
@@ -361,23 +424,61 @@ export class GameRenderer {
       this.brush.scale.setScalar(this.brushK);
     }
 
-    // Disco party.
+    // Disco party: saturated colours flipping on the beat, dark club sky, spotlights, glowing rim.
     this.discoK += ((ev === 'dance' ? 1 : 0) - this.discoK) * ease;
     this.disco.visible = this.discoK > 0.02;
+    const k = this.discoK;
     if (this.disco.visible) {
-      this.disco.position.y = 14 - this.discoK * 5;
-      this.disco.rotation.y += dt * 2;
-      this.disco.scale.setScalar(this.discoK);
-      const c = DISCO[Math.floor(this.time * 4) % DISCO.length];
-      this.discoColor.set(c);
-      this.hemi.color.set(0xffffff).lerp(this.discoColor, 0.55 * this.discoK);
-      if (Math.random() < dt * 30) {
+      this.disco.position.y = 14 - k * 5;
+      this.disco.rotation.y += dt * 3;
+      this.disco.scale.setScalar(k);
+      const beat = Math.floor(this.time * 4.5);
+      this.discoColor.set(DISCO[beat % DISCO.length]);
+      // White light washes colours out: dim it and let the coloured light do the work.
+      this.hemi.color.set(0xffffff).lerp(this.discoColor, k);
+      this.hemi.groundColor.set(0x9ab8d0).lerp(this.tmpColor.set(DISCO[(beat + 2) % DISCO.length]), k);
+      this.hemi.intensity = 1.4 + 0.4 * k;
+      this.sun.color.set(0xffffff).lerp(this.tmpColor.set(DISCO[(beat + 3) % DISCO.length]), k);
+      this.sun.intensity = 2.2 * (1 - 0.45 * k);
+      this.gl.domElement.style.filter = `saturate(${(1 + 0.9 * k).toFixed(2)}) contrast(${(1 + 0.12 * k).toFixed(2)})`;
+      // Sky goes dark purple with a flash of colour on every beat.
+      const flash = 1 - (this.time * 4.5 - beat);
+      this.sky.set(SKY).lerp(this.tmpColor.set(DISCO_SKY), k).lerp(this.discoColor, 0.35 * k * flash * flash);
+      for (let i = 0; i < this.partyLights.length; i++) {
+        const l = this.partyLights[i];
+        const a = this.time * (1.4 + i * 0.3) + (i * Math.PI * 2) / this.partyLights.length;
+        const q = ringPos(a, 0);
+        l.position.set(q.x, 2.5, q.z);
+        l.color.set(DISCO[(beat + i * 2) % DISCO.length]);
+        l.intensity = 140 * k;
+      }
+      this.toilet.setDisco(k, this.discoColor);
+      if (Math.random() < dt * 60) {
         const a = Math.random() * Math.PI * 2;
         const q = ringPos(a, (Math.random() - 0.5) * 3);
-        this.particles.burst(q.x, 6, q.z, 2, DISCO[Math.floor(Math.random() * DISCO.length)], { speed: 1.5, up: 1, size: 0.1, life: 1.2, grav: 4 });
+        this.particles.burst(q.x, 6, q.z, 3, DISCO[Math.floor(Math.random() * DISCO.length)], { speed: 2, up: 1.5, size: 0.13, life: 1.3, grav: 4 });
       }
-    } else {
+    } else if (k !== 0) {
+      this.discoK = 0;
       this.hemi.color.set(0xffffff);
+      this.hemi.groundColor.set(0x9ab8d0);
+      this.hemi.intensity = 1.4;
+      this.sun.color.set(0xffffff);
+      this.sun.intensity = 2.2;
+      this.gl.domElement.style.filter = '';
+      this.sky.set(SKY);
+      for (const l of this.partyLights) l.intensity = 0;
+      this.toilet.setDisco(0, this.discoColor);
+    }
+
+    // Plugged drain: a giant plug bobbing in the middle of the bowl.
+    this.plugK += ((world.plugT > 0 ? 1 : 0) - this.plugK) * ease;
+    this.drainPlug.visible = this.plugK > 0.02;
+    if (this.drainPlug.visible) {
+      this.drainPlug.position.set(0, RING.waterY - 0.3 + Math.sin(this.time * 3) * 0.08, 0);
+      this.drainPlug.rotation.y += dt * 0.6;
+      this.drainPlug.rotation.z = Math.sin(this.time * 2.2) * 0.12;
+      this.drainPlug.scale.setScalar(2.4 * this.plugK);
     }
 
     // Soapy rim: tint + bubbles.
@@ -401,7 +502,7 @@ export class GameRenderer {
     shadow.rotation.x = -Math.PI / 2;
     this.scene.add(shadow);
     let label: HTMLDivElement | null = null;
-    if (f.kind !== 'player') {
+    if (f.kind !== 'player' && f.kind !== 'boss') {
       label = document.createElement('div');
       label.className = 'label';
       this.labels.appendChild(label);
@@ -424,6 +525,46 @@ export class GameRenderer {
       minVy: 0,
       wasAir: false,
     };
+  }
+
+  /** Shkibidon sings on the beat, shakes before a ram, reels when its stability is broken. */
+  private animateBoss(v: CharView, b: BossState, t: number): void {
+    const head = v.body.userData.head as THREE.Group | undefined;
+    const mouth = v.body.userData.mouth as THREE.Group | undefined;
+    const k = b.beatT / BEAT;
+    const open = Math.max(0, 1 - k * 2.2);
+    if (mouth) mouth.scale.set(1.3 - open * 0.3, 0.45 + open * 1.1, 1);
+    if (head && b.phase !== 'wobble') head.rotation.y = 0;
+    if (head) {
+      head.position.y = 1.05 + open * 0.12;
+      head.rotation.z = Math.sin((b.beat + k) * Math.PI) * 0.18;
+    }
+    if (b.phase === 'windup') {
+      v.body.position.x = Math.sin(t * 60) * 0.06;
+      v.body.rotation.x = -0.15;
+    } else if (b.phase === 'ram') {
+      v.body.position.x = 0;
+      v.body.rotation.x = 0.25;
+      v.legL.rotation.x = Math.sin(t * 40) * 1.1;
+      v.legR.rotation.x = -Math.sin(t * 40) * 1.1;
+    } else if (b.phase === 'wobble') {
+      v.body.position.x = 0;
+      v.body.rotation.x = 0;
+      v.body.rotation.z = Math.sin(t * 7) * 0.35;
+      if (head) head.rotation.y = t * 9;
+      v.armL.rotation.z = -2.4 + Math.sin(t * 12) * 0.5;
+      v.armR.rotation.z = 2.4 - Math.sin(t * 12) * 0.5;
+      if (Math.random() < 0.25) {
+        const a = t * 6;
+        this.particles.burst(v.group.position.x + Math.cos(a) * 0.6, v.group.position.y + 2.6, v.group.position.z + Math.sin(a) * 0.6, 1, 0xffe14d, { speed: 0.3, up: 0.3, size: 0.12, life: 0.4, grav: 0 });
+      }
+    } else {
+      v.body.position.x = 0;
+      v.body.rotation.x = 0;
+      if (head) head.rotation.y = 0;
+      // Holds the plunger mic up while singing.
+      v.armR.rotation.z = 2.2 + open * 0.3;
+    }
   }
 
   private updateView(v: CharView, f: Fighter, alpha: number, dt: number): void {
@@ -629,10 +770,15 @@ export class GameRenderer {
     g.scale.set(sx * cs, sy * (1 - 0.1 * dashK) * cs, sx * (1 + 0.3 * dashK) * cs);
     if (f.state === 'down') g.position.y = y + 0.08;
 
+    const boss = this.bossState;
+    if (boss && boss.f === f && active) this.animateBoss(v, boss, t);
+
     const flash = f.hitFlash > 0 ? 0.6 : 0;
     const burning = f.ai.panicT > 0;
+    const party = this.discoK > 0.02 && f.kind !== 'player';
     for (const m of v.flashMats) {
       if (burning) m.emissive.setRGB(0.5 + Math.sin(t * 40) * 0.2, 0.15, 0);
+      else if (party && flash === 0) m.emissive.set(DISCO[(Math.floor(t * 4.5) + f.id) % DISCO.length]).multiplyScalar(0.45 * this.discoK);
       else m.emissive.setRGB(flash, flash * 0.2, flash * 0.2);
     }
     if (burning && active) {
@@ -657,12 +803,12 @@ export class GameRenderer {
         const p = this.worldToScreen(x, y + v.labelY * cs, z);
         v.label.style.transform = `translate(${p.x}px, ${p.y}px) translate(-50%, -100%)`;
         const pct = Math.round(f.wetness);
-        const text = `${f.name}|${pct}`;
+        // Only the soak percent: no names to read in the heat of the fight.
+        const text = String(pct);
         if (text !== v.labelText) {
           v.labelText = text;
           const hue = Math.max(0, 50 - pct * 0.5);
-          v.label.innerHTML = `<span class="name"></span><span class="pct" style="color:hsl(${hue},95%,55%)">${pct}%</span>`;
-          (v.label.firstChild as HTMLElement).textContent = f.name;
+          v.label.innerHTML = `<span class="pct" style="color:hsl(${hue},95%,55%)">${pct}%</span>`;
         }
       }
     }

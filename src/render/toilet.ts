@@ -9,6 +9,8 @@ export interface ToiletView {
   flush(strength?: number): void;
   /** 0..1: soapy rim tint. */
   setSoap(k: number): void;
+  /** 0..1 disco strength and the current party colour: the rim and the water glow with it. */
+  setDisco(k: number, color: THREE.Color): void;
 }
 
 /** The tank stands at the back (-x), its back against the wall. */
@@ -327,10 +329,8 @@ export function buildToilet(scene: THREE.Scene, lidSign: string): ToiletView {
   });
   waterTex.center.set(0.5, 0.5);
   const ws = bowlScale(RING.waterY) + 0.01;
-  const water = new THREE.Mesh(
-    new THREE.CircleGeometry(1, 64),
-    new THREE.MeshToonMaterial({ map: waterTex, transparent: true, opacity: 0.93 }),
-  );
+  const waterMat = new THREE.MeshToonMaterial({ map: waterTex, transparent: true, opacity: 0.93 });
+  const water = new THREE.Mesh(new THREE.CircleGeometry(1, 64), waterMat);
   water.rotation.x = -Math.PI / 2;
   water.scale.set(BOWL_A * ws, BOWL_B * ws, 1);
   water.position.y = RING.waterY;
@@ -458,6 +458,10 @@ export function buildToilet(scene: THREE.Scene, lidSign: string): ToiletView {
     },
     setSoap(k) {
       rimMat.color.copy(rimBase).lerp(rimSoap, k);
+    },
+    setDisco(k, color) {
+      rimMat.emissive.copy(color).multiplyScalar(0.3 * k);
+      waterMat.emissive.copy(color).multiplyScalar(0.7 * k);
     },
   };
 }

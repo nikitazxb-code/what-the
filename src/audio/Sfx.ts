@@ -68,6 +68,36 @@ export class Sfx {
     src.stop(t + dur + 0.02);
   }
 
+  /**
+   * Shkibidon's own song, one step per beat: kick, off-beat hat, a bouncy bass and a nasal "voice" line
+   * (square wave with a pitch scoop). Original tune, written for this game.
+   */
+  bossBeat(beat: number, beatLen: number): void {
+    const voice = [0, 0, 7, 5, 3, 3, 5, null, 0, 0, 7, 10, 8, 7, 5, null, 3, 3, 5, 7, 5, 3, 0, null, -2, 0, 3, 0, -2, -5, 0, null];
+    const bass = [0, 0, 5, 5, 3, 3, -2, -2];
+    const i = beat % voice.length;
+    this.tone('sine', 150, 45, 0.18, 0.9);
+    this.noise(0.05, 'highpass', 7000, 9000, 0.25, 1, beatLen / 2);
+    const b = bass[Math.floor(beat / 2) % bass.length];
+    this.tone('triangle', 110 * 2 ** (b / 12), 110 * 2 ** (b / 12), beatLen * 0.45, 0.35);
+    const n = voice[i];
+    if (n !== null) {
+      const f = 330 * 2 ** (n / 12);
+      this.tone('square', f * 0.85, f, beatLen * 0.18, 0.11);
+      this.tone('square', f, f * 0.97, beatLen * 0.55, 0.09, beatLen * 0.18);
+      if (i % 8 === 6) this.tone('square', f * 1.5, f * 1.2, beatLen * 0.4, 0.08, beatLen * 0.5);
+    }
+  }
+  /** Big wind-up honk before the ram. */
+  bossHonk(): void {
+    this.tone('sawtooth', 180, 90, 0.5, 0.35);
+    this.tone('square', 240, 120, 0.5, 0.15);
+  }
+  spit(): void {
+    this.tone('sine', 300, 900, 0.15, 0.3);
+    this.noise(0.12, 'bandpass', 1500, 600, 0.3, 2);
+  }
+
   slap(): void {
     this.noise(0.09, 'bandpass', 2400, 900, 1.0, 1.3);
     this.tone('sine', 200, 60, 0.09, 0.5);

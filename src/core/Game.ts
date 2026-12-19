@@ -1,4 +1,5 @@
 import { RING } from '../arena/ring';
+import { BEAT } from '../entities/bosses/shkibidon';
 import { Music } from '../audio/Music';
 import { Sfx } from '../audio/Sfx';
 import { enemyName } from '../entities/enemies/nameGenerator';
@@ -91,13 +92,15 @@ export class Game {
   private start(): void {
     this.sfx.init();
     this.sfx.setMuted(false);
-    this.music.play();
     this.newWorld();
+    // Boss fights have their own song (synth, timed to the boss's attacks).
+    if (this.world.level.boss) this.music.stop();
+    else this.music.play();
     this.hud.bank = this.save.coins;
     this.screens.hide();
     this.fx.clear();
     this.setPhase('playing');
-    this.fx.banner(t(this.world.level.introKey), 'intro');
+    this.fx.banner(this.world.level.boss ? t('boss.name') : t('intro', { n: this.world.level.id }), this.world.level.boss ? 'boss' : 'intro');
   }
 
   private pause(): void {
@@ -245,6 +248,64 @@ export class Game {
     b.on('spring', ({ fighter: f }) => {
       this.sfx.boing();
       this.popAt(tRandom('fx.boing'), f.x, f.y + 1.2, f.z, 'slip');
+    });
+    b.on('bossAppear', ({ fighter: f }) => {
+      this.sfx.splash();
+      this.sfx.bossHonk();
+      r.addShake(0.4);
+      parts.burst(0, RING.waterY + 0.2, 0, 40, 0x6fdcee, { speed: 5, up: 10, size: 0.14, life: 1 });
+      this.fx.banner(t('boss.name'), 'boss');
+      void f;
+    });
+    b.on('bossBeat', ({ beat }) => {
+      this.sfx.bossBeat(beat, BEAT);
+      if (beat % 4 === 0) r.addPunch(0.015);
+    });
+    b.on('bossWindup', ({ fighter: f }) => {
+      this.sfx.bossHonk();
+      this.popAt(t('fx.bossHonk'), f.x, f.y + 3, f.z, 'crit');
+    });
+    b.on('bossWobble', ({ fighter: f }) => {
+      this.sfx.crit();
+      this.sfx.boing();
+      r.addShake(0.3);
+      this.hitstop = 0.15;
+      parts.burst(f.x, f.y + 2.4, f.z, 20, 0xffe14d, { speed: 4, up: 3, size: 0.12, life: 0.7 });
+      this.fx.banner(t('fx.bossWobble'), 'event');
+    });
+    b.on('bossBack', ({ fighter: f }) => {
+      this.popAt(t('fx.bossBack'), f.x, f.y + 2, f.z, 'panic');
+    });
+    b.on('bossFlush', ({ fighter: f, coins }) => {
+      this.sfx.flush(5);
+      this.sfx.fanfare();
+      r.toilet.flush(3);
+      r.addShake(0.8);
+      r.addPunch(0.2);
+      this.hitstop = 0.2;
+      for (const c of [0xff0090, 0x00e5ff, 0xffe600, 0x2bff4a, 0xff5a00, 0x8c1aff]) {
+        parts.burst(f.x, RING.waterY + 0.3, f.z, 30, c, { speed: 5, up: 14, size: 0.13, life: 1.8 });
+      }
+      this.fx.banner(t('fx.greatFlush'), 'flush c4 great');
+      this.popAt(`+${coins}`, f.x, RING.waterY + 2, f.z, 'coins');
+      this.hud.bumpCoins();
+    });
+    b.on('spit', () => this.sfx.spit());
+    b.on('spitLand', ({ x, y, z }) => {
+      this.sfx.splash();
+      parts.burst(x, y + 0.1, z, 18, 0x6fdcee, { speed: 4, up: 5, size: 0.11, life: 0.6 });
+    });
+    b.on('poke', ({ fighter: f }) => {
+      this.popAt(tRandom('fx.poke'), f.x, f.y + 1.4, f.z, 'slip');
+    });
+    b.on('plugged', ({ fighter: f, on }) => {
+      if (on && f) {
+        this.sfx.thud();
+        this.sfx.plop();
+        r.addShake(0.25);
+        parts.burst(f.x, RING.waterY + 0.1, f.z, 16, 0x3a3f55, { speed: 3, up: 6, size: 0.12, life: 0.7 });
+      }
+      this.fx.banner(t(on ? 'fx.plugged' : 'fx.unplugged'), on ? 'plugged' : 'event');
     });
     b.on('arenaEvent', ({ kind }) => {
       this.sfx.event();

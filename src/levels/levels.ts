@@ -1,4 +1,5 @@
 import { BALANCE } from '../config/balance';
+import { BOSS } from '../config/bosses';
 import { ENEMIES } from '../config/enemies';
 import type { EnemyKind } from '../entities/fighter';
 
@@ -16,14 +17,12 @@ export interface WaveDef {
 export interface LevelDef {
   /** 1-based level number. */
   id: number;
-  introKey: string;
   waves: WaveDef[];
   /** Flushes needed for the third star. */
   flushGoal: number;
+  /** Boss level: which Shkibidon (1 = first met on level 5). */
+  boss?: number;
 }
-
-/** Number of intro lines in the i18n files (level.1 … level.N), cycled. */
-const INTRO_LINES = 10;
 
 const KINDS = Object.keys(ENEMIES) as EnemyKind[];
 
@@ -39,6 +38,11 @@ function seeded(seed: number): () => number {
   };
 }
 
+/** Random enemy kind by spawn weight. */
+export function randomKind(rng: () => number): EnemyKind {
+  return pick(rng);
+}
+
 function pick(rng: () => number): EnemyKind {
   let total = 0;
   for (const k of KINDS) total += ENEMIES[k].weight;
@@ -52,10 +56,16 @@ function pick(rng: () => number): EnemyKind {
 
 /**
  * Level n. Every kind of enemy shows up from level 1 (a mixed crowd is more fun than a lesson);
- * levels grow in waves, crowd size and spawn rate. Every 3rd level ends with a giant, every 5th with two.
+ * levels grow in waves, crowd size and spawn rate. Every 3rd level ends with a giant; every 5th is a boss level.
  */
 export function getLevel(n: number, rng?: () => number): LevelDef {
   const r = rng ?? seeded(n * 7919 + 17);
+  if (n % 5 === 0) {
+    // Boss level: Shkibidon plus a few helpers (more keep jumping in during the fight).
+    const helpers: SpawnDef[] = [];
+    for (let k = 0; k < Math.min(5, 2 + Math.floor(n / 10)); k++) helpers.push({ kind: pick(r) });
+    return { id: n, waves: [{ enemies: helpers, interval: 1.2 }], flushGoal: 1, boss: n / 5 };
+  }
   const waveCount = Math.min(6, 3 + Math.floor((n - 1) / 3));
   const waves: WaveDef[] = [];
   for (let i = 0; i < waveCount; i++) {
@@ -64,15 +74,15 @@ export function getLevel(n: number, rng?: () => number): LevelDef {
     for (let k = 0; k < size; k++) enemies.push({ kind: pick(r) });
     if (i === waveCount - 1) {
       if (n % 3 === 0) enemies.push({ kind: pick(r), giant: true });
-      if (n % 5 === 0) enemies.push({ kind: pick(r), giant: true });
     }
-    waves.push({ enemies, interval: Math.max(0.2, 0.42 - n * 0.008 - i * 0.02) });
+    waves.push({ enemies, interval: Math.max(0.15, 0.3 - n * 0.006 - i * 0.015) });
   }
-  return { id: n, introKey: `level.${((n - 1) % INTRO_LINES) + 1}`, waves, flushGoal: Math.min(20, 4 + n) };
+  return { id: n, waves, flushGoal: Math.min(20, 4 + n) };
 }
 
 export function levelReward(n: number): number {
-  return BALANCE.levelReward.base + BALANCE.levelReward.perLevel * n;
+  const base = BALANCE.levelReward.base + BALANCE.levelReward.perLevel * n;
+  return n % 5 === 0 ? base * BOSS.rewardMul : base;
 }
 
 /** Enemy stat multipliers for level n. */

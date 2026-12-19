@@ -1,14 +1,16 @@
 import { BALANCE } from '../config/balance';
+import { BOSS } from '../config/bosses';
 import { ENEMIES } from '../config/enemies';
 import { BOWL_A, BOWL_B, MEAN_R, RING, clampToBowl, edgeSide, newFrame, ringFrame, ringPoint, ringPos, surfaceSlope, surfaceY, type Side } from '../arena/ring';
 import { dirTo, distance, inArc, knockback, wrapAngle } from '../combat/combat';
 import { createFighter, setState, type EnemyKind, type Fighter } from '../entities/fighter';
 import { updateEnemy } from '../entities/enemies/chaser';
-import { levelScale, type LevelDef, type SpawnDef } from '../levels/levels';
+import { BEAT, createBossState, recover, startWobble, updateBoss, type BossState } from '../entities/bosses/shkibidon';
+import { levelScale, randomKind, type LevelDef, type SpawnDef } from '../levels/levels';
 import type { PlayerStats } from '../progression/stats';
 import { STAGES, stageBody, stageHas } from '../entities/player/stages';
 import type { EventBus } from './EventBus';
-import type { ArenaEventKind, GameEvents, Peel, Plane } from './events';
+import type { ArenaEventKind, GameEvents, Peel, Plane, Spit } from './events';
 
 export interface SimInput {
   /** Desired move direction in world XZ, length 0..1. */
@@ -63,6 +65,8 @@ export interface WorldOptions {
 }
 
 const EVENT_KINDS: ArenaEventKind[] = ['duckRain', 'soap', 'autoFlush', 'brush', 'dance'];
+/** Boss fights: no events that would flush or sweep the boss away for free. */
+const BOSS_EVENT_KINDS: ArenaEventKind[] = ['duckRain', 'soap', 'dance'];
 const FA = newFrame();
 const FB = newFrame();
 const PT = { x: 0, z: 0 };
@@ -84,6 +88,12 @@ export class World {
   combo = 0;
   bestCombo = 0;
   lastFlushTime = -99;
+  /** Seconds the drain stays plugged by a bath plug (flushes count as plain knock-offs). */
+  plugT = 0;
+  /** Shkibidon fight state (boss levels only). */
+  boss: BossState | null = null;
+  spits: Spit[] = [];
+  private nextSpitId = 1;
   lives: number = BALANCE.player.lives;
   waveIndex = -1;
   state: 'playing' | 'won' | 'lost' = 'playing';
@@ -159,11 +169,20 @@ export class World {
       this.updateRing(f);
     }
 
+    if (this.plugT > 0) {
+      this.plugT -= dt;
+      if (this.plugT <= 0) {
+        this.plugT = 0;
+        this.bus.emit('plugged', { fighter: null, on: false });
+      }
+    }
+
     if (this.state === 'playing') this.updatePlayer(input);
     else this.player.wx = this.player.wz = 0;
 
+    this.updateBossFight(dt);
     for (const f of this.fighters) {
-      if (f.kind !== 'player' && f.state === 'active') updateEnemy(this, f, dt);
+      if (f.kind !== 'player' && f.kind !== 'boss' && f.state === 'active') updateEnemy(this, f, dt);
     }
     this.updateDashHits();
     for (const f of this.fighters) this.integrate(f, dt);
@@ -172,6 +191,7 @@ export class World {
     this.updatePlanes(dt);
     this.updateEvents(dt);
     this.updateDucks(dt);
+    this.updateSpits(dt);
     this.updateWaves(dt);
     this.updateEnd(dt);
     this.fighters = this.fighters.filter((f) => f.state !== 'gone' || f === this.player);
@@ -181,6 +201,10 @@ export class World {
 
   hit(attacker: Fighter | null, target: Fighter, dmg: number, baseKb: number, dir: { x: number; z: number }): void {
     if (target.state !== 'active' || target.invuln > 0) return;
+    if (this.boss && target === this.boss.f) {
+      this.hitBoss(attacker, dmg, baseKb, dir);
+      return;
+    }
     target.wetness = Math.min(999, target.wetness + dmg * target.dmgTaken);
     let kb = knockback(baseKb, target.wetness, attacker ? attacker.power : 1, target.softness, target.mass);
     const crit = !!attacker && attacker.crit > 0 && this.rng() < attacker.crit;
@@ -196,6 +220,121 @@ export class World {
     target.hurtZ = dir.z;
     target.lastHitBy = attacker ? attacker.id : null;
     this.bus.emit('hit', { attacker, target, strength: kb, crit });
+  }
+
+  /** Hits on the boss chip its Stability; only a wobbling boss really flies. */
+  private hitBoss(attacker: Fighter | null, dmg: number, baseKb: number, dir: { x: number; z: number }): void {
+    const b = this.boss!;
+    const f = b.f;
+    const crit = !!attacker && attacker.crit > 0 && this.rng() < attacker.crit;
+    const power = attacker ? attacker.power : 1;
+    let kb: number;
+    if (b.phase === 'wobble') {
+      kb = knockback(baseKb, f.wetness, power, f.softness, f.mass) * BOSS.wobble.kbMul * (crit ? BALANCE.stats.critMul : 1);
+      f.vy = 2 + kb * 0.3;
+    } else {
+      b.stability -= dmg * power * (crit ? BALANCE.stats.critMul : 1);
+      b.sinceHit = 0;
+      kb = knockback(baseKb, 0, power, f.softness, f.mass) * BOSS.stableKbMul;
+    }
+    f.vx += dir.x * kb;
+    f.vz += dir.z * kb;
+    f.hitFlash = 0.15;
+    f.hurtT = f.hurtDur = 0.25;
+    f.hurtX = dir.x;
+    f.hurtZ = dir.z;
+    f.lastHitBy = attacker ? attacker.id : null;
+    this.bus.emit('hit', { attacker, target: f, strength: Math.max(kb, dmg * 0.6), crit });
+    if (b.phase !== 'wobble' && b.stability <= 0) startWobble(this, b);
+  }
+
+  /** Song clock, boss brain and helpers jumping in. */
+  private updateBossFight(dt: number): void {
+    const b = this.boss;
+    if (!b || this.state !== 'playing' || b.flushed) return;
+    b.beatT += dt;
+    let onBeat = false;
+    if (b.beatT >= BEAT) {
+      b.beatT -= BEAT;
+      b.beat++;
+      onBeat = true;
+      this.bus.emit('bossBeat', { beat: b.beat });
+    }
+    if (b.f.state === 'active') updateBoss(this, b, dt, onBeat);
+    b.minionT -= dt;
+    if (b.minionT <= 0) {
+      b.minionT = BOSS.minions.every;
+      if (this.spawnQueue.length === 0 && this.aliveEnemies() - 1 < BOSS.minions.max) this.spawnEnemy({ kind: randomKind(this.rng) });
+    }
+  }
+
+  private spawnBoss(version: number): void {
+    const f = createFighter('boss', 'Shkibidon');
+    f.scale = BOSS.body.scale;
+    f.power *= this.scale.power;
+    const angle = this.player.rt + Math.PI;
+    const to = ringPoint(angle);
+    f.x = f.px = 0;
+    f.z = f.pz = 0;
+    f.y = f.py = RING.waterY;
+    f.facing = Math.atan2(to.z, to.x);
+    f.spawn = { style: 'jump', fx: 0, fy: RING.waterY, fz: 0, tx: to.x, tz: to.z, dur: 1.3, peak: 6 };
+    setState(f, 'spawning');
+    this.updateRing(f);
+    this.fighters.push(f);
+    this.boss = createBossState(f, version);
+    this.bus.emit('bossAppear', { fighter: f });
+  }
+
+  /** Lob a water blob at where the target stands now. */
+  spitAt(from: Fighter, target: Fighter): void {
+    const S = BOSS.spit;
+    const T = S.flightTime;
+    const y0 = from.y + S.startY;
+    const tx = target.x + target.mx * T * 0.3;
+    const tz = target.z + target.mz * T * 0.3;
+    const ty = surfaceY(ringFrame(tx, tz).d);
+    const spit: Spit = {
+      id: this.nextSpitId++,
+      x: from.x,
+      y: y0,
+      z: from.z,
+      vx: (tx - from.x) / T,
+      vz: (tz - from.z) / T,
+      vy: (ty - y0 + 0.5 * S.gravity * T * T) / T,
+      tx,
+      tz,
+    };
+    this.spits.push(spit);
+    this.bus.emit('spit', { spit });
+  }
+
+  private updateSpits(dt: number): void {
+    if (!this.spits.length) return;
+    const S = BOSS.spit;
+    const keep: Spit[] = [];
+    for (const sp of this.spits) {
+      sp.vy -= S.gravity * dt;
+      sp.x += sp.vx * dt;
+      sp.z += sp.vz * dt;
+      sp.y += sp.vy * dt;
+      const F = ringFrame(sp.x, sp.z);
+      const onRim = Math.abs(F.d) <= RING.halfWidth + 0.3;
+      const ground = onRim ? surfaceY(F.d) : RING.waterY;
+      if (sp.y > ground || sp.vy > 0) {
+        keep.push(sp);
+        continue;
+      }
+      for (const f of this.fighters) {
+        if (f.state !== 'active' || f.kind === 'boss') continue;
+        const d = Math.hypot(f.x - sp.x, f.z - sp.z);
+        if (d > S.radius + f.radius) continue;
+        const l = d || 1;
+        this.hit(null, f, S.dmg, S.kb, d > 1e-3 ? { x: (f.x - sp.x) / l, z: (f.z - sp.z) / l } : { x: f.rnx, z: f.rnz });
+      }
+      this.bus.emit('spitLand', { x: sp.x, y: ground, z: sp.z });
+    }
+    this.spits = keep;
   }
 
   dropPeel(owner: Fighter): void {
@@ -537,7 +676,7 @@ export class World {
           f.vx += f.rnx * a;
           f.vz += f.rnz * a;
         }
-        if (ev === 'autoFlush' && f.rd < RING.halfWidth * 0.6) {
+        if (ev === 'autoFlush' && f.rd < RING.halfWidth * 0.6 && f.kind !== 'boss') {
           // The flush sucks everyone on the inner half toward the bowl.
           const pull = BALANCE.events.autoFlush.pull * (0.6 + (RING.halfWidth - f.rd) / (RING.halfWidth * 2)) * dt;
           f.vx -= f.rnx * pull;
@@ -582,7 +721,8 @@ export class World {
           const s = side === 'out' ? 1 : -1;
           const outV = (f.vx * F.nx + f.vz * F.nz) * s;
           const sucked = ev === 'autoFlush' && side === 'in';
-          const over = f.hop > 0.02 || outV > P.lipBreak || f.ai.panicT > 0 || sucked;
+          const stableBoss = !!this.boss && f === this.boss.f && this.boss.phase !== 'wobble';
+          const over = !stableBoss && (f.hop > 0.02 || outV > P.lipBreak || f.ai.panicT > 0 || sucked);
           if (!over) {
             // The lip holds: stay on the edge, lose the outward motion (with a small bounce).
             f.x = F.cx + F.nx * s * RING.halfWidth;
@@ -696,7 +836,7 @@ export class World {
         this.livesLost++;
       }
       this.bus.emit('playerFell', { side, lives: this.lives });
-    } else if (side === 'out') {
+    } else if (side === 'out' && f.kind !== 'boss') {
       const coins = Math.round(BALANCE.reward.knockout * this.scale.coins * this.coinMul(f));
       this.coins += coins;
       this.knockouts++;
@@ -715,6 +855,36 @@ export class World {
       f.wetSlow = BALANCE.wet.slowDuration + 2;
       return;
     }
+    if (this.boss && f === this.boss.f) {
+      // GREAT FLUSH: the fight is won.
+      const b = this.boss;
+      b.flushed = true;
+      const coins = Math.round(BOSS.flushCoins * this.scale.coins);
+      this.coins += coins;
+      this.knockouts++;
+      this.flushes++;
+      this.bestCombo = Math.max(this.bestCombo, 1);
+      this.spits = [];
+      this.bus.emit('bossFlush', { fighter: f, coins });
+      if (this.state === 'playing') {
+        this.state = 'won';
+        this.endTimer = 2.2;
+      }
+      return;
+    }
+    const plugs = ENEMIES[f.kind as EnemyKind]?.plugs;
+    if (plugs || this.plugT > 0) {
+      // Plugged drain: no flush, just a plain knock-off.
+      const coins = Math.round(BALANCE.reward.knockout * this.scale.coins * this.coinMul(f));
+      this.coins += coins;
+      this.knockouts++;
+      this.bus.emit('knockout', { fighter: f, coins });
+      if (plugs) {
+        this.plugT = BALANCE.plug.duration;
+        this.bus.emit('plugged', { fighter: f, on: true });
+      }
+      return;
+    }
     this.combo = this.time - this.lastFlushTime <= BALANCE.reward.comboWindow ? this.combo + 1 : 1;
     this.lastFlushTime = this.time;
     this.bestCombo = Math.max(this.bestCombo, this.combo);
@@ -726,6 +896,18 @@ export class World {
   }
 
   private finishFall(f: Fighter): void {
+    if (this.boss && f === this.boss.f && f.fallSide === 'out') {
+      // Fell to the floor: climbs back, a bit steadier.
+      const F = ringFrame(f.x, f.z, FA);
+      f.spawn = { style: 'jump', fx: f.x, fy: f.y, fz: f.z, tx: F.cx, tz: F.cz, dur: 1.0, peak: 5 };
+      f.vx = f.vz = f.vy = 0;
+      f.mx = f.mz = f.wx = f.wz = 0;
+      f.fallSide = null;
+      recover(this.boss);
+      setState(f, 'spawning');
+      this.bus.emit('bossBack', { fighter: f });
+      return;
+    }
     if (f !== this.player) {
       setState(f, 'gone');
       return;
@@ -786,7 +968,7 @@ export class World {
           [a, b, 1],
           [b, a, -1],
         ] as const) {
-          if (s.kind === 'player' || !ENEMIES[s.kind].bouncy || s.ai.springCd > 0 || s.stun > 0) continue;
+          if (s.kind === 'player' || s.kind === 'boss' || !ENEMIES[s.kind].bouncy || s.ai.springCd > 0 || s.stun > 0) continue;
           s.ai.springCd = SP.cooldown;
           const k = SP.kb * (1 + o.wetness / 200);
           o.vx += (nx * sign * k) / o.mass;
@@ -874,7 +1056,7 @@ export class World {
       if (!this.eventsOn) return;
       this.eventTimer -= dt;
       if (this.eventTimer > 0 || this.aliveEnemies() === 0) return;
-      const pool = EVENT_KINDS.filter((k) => k !== this.lastEvent);
+      const pool = (this.level.boss ? BOSS_EVENT_KINDS : EVENT_KINDS).filter((k) => k !== this.lastEvent);
       this.startEvent(pool[Math.floor(this.rng() * pool.length)]);
       return;
     }
@@ -1001,6 +1183,7 @@ export class World {
     if (this.waveDelay > 0) return;
     if (!last) {
       this.waveIndex++;
+      if (this.waveIndex === 0 && this.level.boss && !this.boss) this.spawnBoss(this.level.boss);
       this.spawnQueue = [...this.level.waves[this.waveIndex].enemies];
       this.spawnTimer = 0;
       this.waveDelay = BALANCE.waveDelay;

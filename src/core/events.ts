@@ -27,6 +27,20 @@ export interface Plane {
   target: number | null;
 }
 
+/** Water blob spat by the boss: a lob that lands on a marked spot. */
+export interface Spit {
+  id: number;
+  x: number;
+  y: number;
+  z: number;
+  vx: number;
+  vy: number;
+  vz: number;
+  /** Where it will land (for the marker). */
+  tx: number;
+  tz: number;
+}
+
 export type ArenaEventKind = 'duckRain' | 'soap' | 'autoFlush' | 'brush' | 'dance';
 
 export type GameEvents = {
@@ -42,6 +56,10 @@ export type GameEvents = {
   planeGone: { plane: Plane; hit: boolean };
   lunge: { fighter: Fighter };
   spring: { fighter: Fighter };
+  /** Q-tip poked with both ends. */
+  poke: { fighter: Fighter };
+  /** A bath plug fell into the bowl and plugged the drain (or the drain cleared). */
+  plugged: { fighter: Fighter | null; on: boolean };
   spawn: { fighter: Fighter };
   landed: { fighter: Fighter };
   /** Someone landed from the sky and shoved the neighbours. */
@@ -58,6 +76,18 @@ export type GameEvents = {
   arenaEvent: { kind: ArenaEventKind };
   arenaEventEnd: { kind: ArenaEventKind };
   duckLand: { x: number; y: number; z: number };
+  /** Shkibidon rose from the bowl. */
+  bossAppear: { fighter: Fighter };
+  /** Every beat of the boss song (attacks are timed to it). */
+  bossBeat: { beat: number };
+  bossWindup: { fighter: Fighter };
+  /** Stability broken: dizzy, shove it into the bowl now. */
+  bossWobble: { fighter: Fighter };
+  /** Climbed back onto the rim after falling to the floor. */
+  bossBack: { fighter: Fighter };
+  bossFlush: { fighter: Fighter; coins: number };
+  spit: { spit: Spit };
+  spitLand: { x: number; y: number; z: number };
   win: Record<string, never>;
   lose: Record<string, never>;
 };

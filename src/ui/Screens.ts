@@ -2,7 +2,7 @@ import { STAT_IDS, isMaxed, statCost, statValueText, type StatId } from '../prog
 import type { SaveData } from '../platform/save';
 import type { World } from '../core/World';
 import { t } from '../i18n';
-import { STAGES, stageForLevel, xpToNext, type StageSkill } from '../entities/player/stages';
+import { xpToNext, type StageSkill } from '../entities/player/stages';
 
 const STAT_ICON: Record<StatId, string> = {
   strength: '💪',
@@ -23,15 +23,12 @@ export interface ResultInfo {
   hero: { xpGained: number; levelBefore: number; level: number; xp: number; xpNext: number };
 }
 
-/** Hero level, stage name and an XP bar (menu and results). */
+/** Hero level and an XP bar (menu and results). */
 function heroBar(level: number, xp: number, next: number, gained = 0): string {
-  const stage = stageForLevel(level);
-  const nextStage = STAGES.find((s) => s.minLevel > level);
   const pct = Math.min(100, Math.round((xp / next) * 100));
   return `<div class="hero-bar">
-    <div class="hero-head"><b>${t('hero.level', { n: level })}</b> · ${t(`stage.${stage.n}`)}${gained ? `<span class="hero-gain">+${gained} ${t('hero.xp')}</span>` : ''}</div>
+    <div class="hero-head"><b>${t('hero.level', { n: level })}</b>${gained ? `<span class="hero-gain">+${gained}</span>` : ''}</div>
     <div class="xp-track"><div class="xp-fill" style="width:${pct}%"></div></div>
-    ${nextStage ? `<div class="hero-next">${t('hero.nextStage', { n: nextStage.minLevel })}</div>` : ''}
   </div>`;
 }
 
@@ -50,12 +47,11 @@ export class Screens {
       `<div class="panel menu">
         <div class="logo">${t('title')}</div>
         <div class="logo-scrap"></div>
-        <p>${t('subtitle')}</p>
         <div class="menu-row"><span class="chip">${t('menu.level', { n: save.level })}</span>${coinChip(save.coins)}</div>
         ${heroBar(save.heroLevel, save.xp, xpToNext(save.heroLevel))}
         <button class="big-btn" data-act="play">${t('play')}</button>
         <button class="mid-btn" data-act="shop">${t('shop')}</button>
-        <div class="hint">${t(coarse ? 'controls.touch' : 'controls.pc')}</div>
+        ${coarse ? '' : `<div class="hint">${t('controls.pc')}</div>`}
       </div>`,
       { play: onPlay, shop: onShop },
     );
@@ -72,24 +68,19 @@ export class Screens {
 
   results(r: ResultInfo, onMain: () => void, onShop: () => void): void {
     const w = r.world;
-    const row = (k: string, v: string | number) => `<div class="stat"><span>${t(k)}</span><b>${v}</b></div>`;
+    const tile = (icon: string, v: string | number) => `<div class="tile"><span class="tile-icon">${icon}</span><b>${v}</b></div>`;
     const stars = [1, 2, 3].map((i) => `<span class="star ${i <= r.stars ? 'on' : ''}" style="animation-delay:${0.25 + i * 0.25}s">★</span>`).join('');
     this.show(
       `<div class="panel ${r.won ? 'win' : 'lose'}">
         <div class="title">${t(r.won ? 'win.title' : 'lose.title')}</div>
-        <div class="sub">${t('menu.level', { n: r.levelNumber })}</div>
-        ${r.won ? `<div class="stars">${stars}</div><div class="stars-hint">${t('stars.hint', { n: w.level.flushGoal })}</div>` : ''}
-        ${row('stats.knockouts', w.knockouts)}
-        ${row('stats.flushes', w.flushes)}
-        ${row('stats.combo', `x${w.bestCombo}`)}
-        ${row('results.earned', `+${w.coins}`)}
-        ${r.won ? row('results.reward', `+${r.levelReward}`) : ''}
-        <div class="stat total"><span>${t('results.total')}</span>${coinChip(r.totalCoins)}</div>
+        ${r.won ? `<div class="stars">${stars}</div>` : ''}
+        <div class="tiles">${tile('👊', w.knockouts)}${tile('🌀', w.flushes)}${tile('🔥', `x${w.bestCombo}`)}</div>
+        <div class="gain-coins">+${w.coins + r.levelReward} <span class="coin-icon"></span></div>
         ${r.hero.level > r.hero.levelBefore ? `<div class="hero-up">${t('hero.levelUp', { n: r.hero.level })}</div>` : ''}
         ${heroBar(r.hero.level, r.hero.xp, r.hero.xpNext, r.hero.xpGained)}
         <div class="btn-row">
-          <button class="mid-btn" data-act="shop">${t('shop')}</button>
-          <button class="big-btn" data-act="main">${t(r.won ? 'next' : 'again')}</button>
+          <button class="mid-btn" data-act="shop">💪 ${coinChip(r.totalCoins)}</button>
+          <button class="big-btn" data-act="main">${r.won ? '▶' : '↻'} ${t(r.won ? 'next' : 'again')}</button>
         </div>
       </div>`,
       { main: onMain, shop: onShop },
@@ -99,7 +90,7 @@ export class Screens {
   /** "You evolved into…" card shown before the results when the hero reaches a new stage. */
   evolution(stage: number, opened: StageSkill[], onOk: () => void): void {
     const list = opened.length
-      ? `<div class="evo-unlocks"><div class="evo-unlocks-title">${t('evo.unlocks')}</div>${opened.map((k) => `<div class="evo-skill">✨ ${t(`skill.${k}`)}</div>`).join('')}</div>`
+      ? `<div class="evo-unlocks">${opened.map((k) => `<div class="evo-skill">${t(`skill.${k}`)}</div>`).join('')}</div>`
       : '';
     this.show(
       `<div class="panel evo">
@@ -124,7 +115,6 @@ export class Screens {
         <div class="card-icon">${STAT_ICON[id]}</div>
         <div class="card-body">
           <div class="card-name">${t(`stat.${id}`)} <span class="card-lvl">${t('shop.lvl', { n: lvl })}</span></div>
-          <div class="card-desc">${t(`stat.${id}.desc`)}</div>
           <div class="card-val">${statValueText(id, lvl)}${maxed ? '' : ` → <b>${statValueText(id, lvl + 1)}</b>`}</div>
         </div>
         <button class="buy-btn" data-buy="${id}" ${can ? '' : 'disabled'}>${maxed ? t('shop.max') : `<span class="coin-icon small"></span>${cost}`}</button>

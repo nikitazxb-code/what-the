@@ -577,3 +577,136 @@ export function buildRoach(): CharParts {
   body.add(mouth(0.74, 0.15, true, 0.04));
   return rig(body, { bodyY: 0.14, armY: 0.6, armX: 0.27, armLen: 0.22, legX: 0.09, legH: 0.14, shoe: 0x1d1424, flashMats: [shell], labelY: 1.6 });
 }
+
+/** Q-Tip: an upright cotton swab with a face, skewered by a second swab that pokes front and back. */
+export function buildQtip(): CharParts {
+  const body = new THREE.Group();
+  const stickMat = toon(0xf2f6ff);
+  const cotton = toon(0xffffff);
+  const stick = outlined(new THREE.CylinderGeometry(0.05, 0.05, 0.75, 8), stickMat, 0.015);
+  stick.position.y = 0.38;
+  body.add(stick);
+  const head = outlined(new THREE.SphereGeometry(0.2, 14, 10), cotton, 0.02);
+  head.scale.set(1, 1.3, 1);
+  head.position.y = 0.88;
+  body.add(head);
+  body.add(eye(-0.07, 0.92, 0.16, 0.06, true));
+  body.add(eye(0.07, 0.92, 0.16, 0.06, true));
+  brows(body, 1.0, 0.18, 0.07, 0.08);
+  body.add(mouth(0.8, 0.18, false, 0.035));
+  // The poking swab, sticking out both ways.
+  const spear = new THREE.Group();
+  const shaft = outlined(new THREE.CylinderGeometry(0.035, 0.035, 1.3, 8), toon(0x7fd8ff), 0.015);
+  shaft.rotation.x = Math.PI / 2;
+  spear.add(shaft);
+  for (const z of [-0.68, 0.68]) {
+    const tip = outlined(new THREE.SphereGeometry(0.1, 12, 8), cotton, 0.015);
+    tip.scale.set(1, 1, 1.4);
+    tip.position.z = z;
+    spear.add(tip);
+  }
+  spear.position.y = 0.5;
+  body.add(spear);
+  return rig(body, { bodyY: 0.16, armY: 0.52, armX: 0.1, armLen: 0.2, legX: 0.06, legH: 0.16, shoe: 0x3fa8ff, flashMats: [stickMat, cotton], labelY: 1.5 });
+}
+
+/** Bath Plug: a fat rubber stopper with a chain and ring on top. Grumpy. */
+export function buildPlug(): CharParts {
+  const body = new THREE.Group();
+  const rubber = toon(0x3a3f55);
+  const plug = outlined(new THREE.CylinderGeometry(0.4, 0.3, 0.55, 18), rubber, 0.025);
+  plug.position.y = 0.3;
+  body.add(plug);
+  const metal = toon(0xd8dee8);
+  const cap = outlined(new THREE.CylinderGeometry(0.42, 0.42, 0.07, 18), metal, 0.015);
+  cap.position.y = 0.6;
+  body.add(cap);
+  const ring = outlined(new THREE.TorusGeometry(0.12, 0.035, 8, 16), metal, 0.012);
+  ring.position.y = 0.82;
+  body.add(ring);
+  for (let i = 0; i < 3; i++) {
+    const link = new THREE.Mesh(new THREE.TorusGeometry(0.045, 0.015, 6, 10), metal);
+    link.position.set(0, 0.66 + i * 0.06, 0);
+    link.rotation.y = i % 2 ? Math.PI / 2 : 0;
+    body.add(link);
+  }
+  body.add(eye(-0.12, 0.4, 0.33, 0.08, true));
+  body.add(eye(0.12, 0.4, 0.33, 0.08, true));
+  brows(body, 0.5, 0.37, 0.12, 0.12);
+  body.add(mouth(0.22, 0.33, false, 0.07));
+  return rig(body, { bodyY: 0.14, armY: 0.4, armX: 0.42, legX: 0.15, legH: 0.14, shoe: 0xffd23f, flashMats: [rubber], labelY: 1.25 });
+}
+
+/**
+ * Shkibidon (original parody design): a little runaway toilet on sneakers, with a big green
+ * singing head popping out of the bowl, a single curl of hair and a plunger microphone.
+ * body.userData.head / .mouth are animated by the renderer to the beat.
+ */
+export function buildShkibidon(): CharParts {
+  const body = new THREE.Group();
+  const porcelain = toon(0xffffff);
+  const base = outlined(new THREE.CylinderGeometry(0.3, 0.38, 0.35, 18), porcelain, 0.025);
+  base.position.y = 0.18;
+  body.add(base);
+  const bowl = outlined(new THREE.CylinderGeometry(0.72, 0.42, 0.5, 22), porcelain, 0.03);
+  bowl.position.y = 0.6;
+  body.add(bowl);
+  const seatMat = toon(0x4fb3ff);
+  const seat = outlined(new THREE.TorusGeometry(0.66, 0.08, 10, 26), seatMat, 0.02);
+  seat.rotation.x = Math.PI / 2;
+  seat.position.y = 0.87;
+  body.add(seat);
+  const tank = outlined(new THREE.BoxGeometry(1.0, 0.85, 0.34), porcelain, 0.03);
+  tank.position.set(0, 1.2, -0.62);
+  body.add(tank);
+  const lid = outlined(new THREE.BoxGeometry(1.08, 0.1, 0.42), porcelain, 0.02);
+  lid.position.set(0, 1.67, -0.62);
+  body.add(lid);
+  const handle = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.06, 0.06), toon(0xc9d3df));
+  handle.position.set(0.38, 1.45, -0.43);
+  body.add(handle);
+
+  // The head, rising out of the bowl on a springy neck.
+  const head = new THREE.Group();
+  head.position.y = 1.05;
+  const skin = toon(0x8be04e);
+  const skull = outlined(new THREE.SphereGeometry(0.48, 22, 16), skin, 0.03);
+  skull.scale.set(1, 1.08, 0.95);
+  skull.position.y = 0.38;
+  head.add(skull);
+  const curl = outlined(new THREE.TorusGeometry(0.1, 0.03, 8, 14, Math.PI * 1.6), toon(0x2f2a4a), 0.01);
+  curl.position.set(0.05, 0.92, 0);
+  head.add(curl);
+  head.add(eye(-0.18, 0.55, 0.36, 0.14, false));
+  head.add(eye(0.18, 0.55, 0.36, 0.14, false));
+  const brow = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.06, 0.05), new THREE.MeshBasicMaterial({ color: BLACK }));
+  brow.position.set(0, 0.74, 0.4);
+  head.add(brow);
+  // Singing mouth: a dark oval with a tongue, scaled open/closed on the beat.
+  const mouthG = new THREE.Group();
+  mouthG.position.set(0, 0.2, 0.42);
+  const hole = new THREE.Mesh(new THREE.CircleGeometry(0.16, 20), new THREE.MeshBasicMaterial({ color: 0x3a0f2a }));
+  mouthG.add(hole);
+  const tongue = new THREE.Mesh(new THREE.CircleGeometry(0.08, 14), new THREE.MeshBasicMaterial({ color: 0xff6f91 }));
+  tongue.position.set(0, -0.07, 0.01);
+  mouthG.add(tongue);
+  mouthG.scale.set(1.3, 0.5, 1);
+  head.add(mouthG);
+  body.add(head);
+  body.userData.head = head;
+  body.userData.mouth = mouthG;
+
+  // Plunger microphone in the right hand.
+  const mic = new THREE.Group();
+  const stick = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 0.5, 8), toon(0xc98a3a));
+  mic.add(stick);
+  const cup = outlined(new THREE.SphereGeometry(0.13, 14, 10, 0, Math.PI * 2, 0, Math.PI / 2), toon(0xe8333f), 0.015);
+  cup.rotation.x = Math.PI;
+  cup.position.y = 0.27;
+  mic.add(cup);
+  const parts = rig(body, { bodyY: 0.18, armY: 0.85, armX: 0.78, armLen: 0.3, legX: 0.2, legH: 0.18, shoe: 0x4fb3ff, flashMats: [porcelain, skin], labelY: 2.4 });
+  mic.position.set(0, -0.3, 0.12);
+  mic.rotation.x = -0.6;
+  parts.armR.add(mic);
+  return parts;
+}

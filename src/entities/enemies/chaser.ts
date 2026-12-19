@@ -118,8 +118,20 @@ function release(w: World, f: Fighter, def: EnemyDef): void {
   }
   f.attackT = f.attackDur = BALANCE.slap.duration;
   w.bus.emit('swing', { fighter: f });
-  if (p.state === 'active' && inArc(f, p, def.attackRange * f.scale + 0.15, 110)) {
+  const reach = def.attackRange * f.scale + 0.15;
+  if (p.state === 'active' && inArc(f, p, reach, 110)) {
     w.hit(f, p, def.dmg, def.baseKb, dirTo(f, p));
+  }
+  if (def.pokesBoth) {
+    // The other end pokes whoever is behind — the player or a friend, it doesn't care.
+    w.bus.emit('poke', { fighter: f });
+    const front = f.facing;
+    f.facing = wrapAngle(front + Math.PI);
+    for (const o of w.fighters) {
+      if (o === f || o.state !== 'active') continue;
+      if (inArc(f, o, reach, BALANCE.poke.backArcDeg)) w.hit(f, o, def.dmg, def.baseKb, dirTo(f, o));
+    }
+    f.facing = front;
   }
 }
 

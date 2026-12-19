@@ -1,7 +1,7 @@
 /** All gameplay numbers live here. Tune feel only in this file (enemy stats: enemies.ts). */
 export const BALANCE = {
-  player: { speed: 6.2, power: 1, softness: 1, mass: 0.8, radius: 0.36, lives: 3 },
-  slap: { range: 0.85, arcDeg: 160, dmg: 10, baseKb: 7, cooldown: 0.24, duration: 0.16 },
+  player: { speed: 7.4, power: 1, softness: 1, mass: 0.8, radius: 0.36, lives: 3 },
+  slap: { range: 0.85, arcDeg: 160, dmg: 10, baseKb: 7, cooldown: 0.2, duration: 0.14 },
   /**
    * Player punches: jab-jab-shove. Each swing steps forward (impulse kept under physics.lipBreak so it never
    * hops over the rim's edge), aim assist turns toward the nearest enemy within assistReach.
@@ -23,8 +23,8 @@ export const BALANCE = {
    * Paper plane (ability, L / RMB): tears off a sheet and launches it forward. Homes gently toward
    * the enemy nearest the aim line (within assistDeg / assistRange) and shoves the first one it touches.
    */
-  plane: { cooldown: 2.2, speed: 11, life: 1.0, dmg: 9, baseKb: 7.5, radius: 0.35, height: 0.75, turnRate: 3.5, assistDeg: 70, assistRange: 9, throwDuration: 0.28 },
-  dash: { speed: 12, duration: 0.18, cooldown: 0.55, dmg: 6, baseKb: 6 },
+  plane: { cooldown: 1.8, speed: 13, life: 1.0, dmg: 9, baseKb: 7.5, radius: 0.35, height: 0.75, turnRate: 3.5, assistDeg: 70, assistRange: 9, throwDuration: 0.28 },
+  dash: { speed: 14, duration: 0.18, cooldown: 0.45, dmg: 6, baseKb: 6 },
   physics: {
     friction: 5,
     slipFriction: 1.2,
@@ -33,7 +33,7 @@ export const BALANCE = {
     gravity: 30,
     kbStun: 0.2,
     /** How fast controlled velocity reaches the wished one (1/s): on the ground, in the air, on a peel. */
-    accel: 16,
+    accel: 22,
     airAccel: 4,
     slipAccel: 1.5,
     /** Share of gravity that rolls fighters down the curved rim toward its edges. */
@@ -52,17 +52,20 @@ export const BALANCE = {
   lunge: { range: 3.2, speed: 12, duration: 0.3 },
   /** Rubber band: springs off whoever it touches. */
   spring: { kb: 7, selfKb: 5, cooldown: 0.5 },
+  /** Bath plug in the drain: flushes count as plain knock-offs this long. Q-tip's back end: arc behind it. */
+  plug: { duration: 10 },
+  poke: { backArcDeg: 110 },
   /** Cockroach: runs away once this wet. */
   flee: { wetness: 35 },
-  reward: { knockout: 10, flush: 20, comboWindow: 3, perLevel: 0.1 },
+  reward: { knockout: 4, flush: 8, comboWindow: 3, perLevel: 0.05 },
   wet: { wetness: 25, slowDuration: 4, slowFactor: 0.6 },
-  respawn: { invuln: 1.5, jumpDuration: 0.7, downTime: 0.5 },
+  respawn: { invuln: 1.5, jumpDuration: 0.55, downTime: 0.3 },
   spawn: {
-    jumpDuration: 0.75,
+    jumpDuration: 0.6,
     peak: 4,
     /** Falling from the sky: start height and time to land. */
     dropHeight: 18,
-    dropDuration: 0.85,
+    dropDuration: 0.7,
     /** Landing from the sky shoves neighbours. */
     stompRadius: 1.6,
     stompKb: 5,
@@ -71,30 +74,30 @@ export const BALANCE = {
   },
   /** Next wave starts when this many enemies of the current one are left (keeps the action going). */
   waveOverlap: 1,
-  waveDelay: 0.5,
+  waveDelay: 0.2,
   /** Random arena events. */
   events: {
-    first: 7,
-    every: [9, 14] as [number, number],
+    first: 5,
+    every: [7, 11] as [number, number],
     duckRain: { duration: 5, every: 0.3, warn: 0.8, height: 16, radius: 1.7, kb: 6.5, dmg: 6 },
     soap: { duration: 6 },
     autoFlush: { duration: 3.5, pull: 9 },
     brush: { duration: 5.5, speed: 1.35, width: 1.1, kb: 7, dmg: 8 },
-    dance: { duration: 4 },
+    dance: { duration: 5.5 },
   },
   /** Enemy growth per level: value = base ^ (level - 1). */
   levelScale: { power: 1.06, softness: 1.05, speedPerLevel: 0.015, speedMax: 1.25 },
   /** Coins for finishing a level: base + perLevel * level. */
-  levelReward: { base: 40, perLevel: 15 },
+  levelReward: { base: 15, perLevel: 5 },
   /** Hero XP: per knockout, extra per flush, for a win (base + per level number). XP to next = nextBase + nextPerLevel * level. */
-  xp: { knockout: 10, flush: 5, winBase: 30, winPerLevel: 5, nextBase: 60, nextPerLevel: 40, maxLevel: 60 },
+  xp: { knockout: 5, flush: 3, winBase: 20, winPerLevel: 3, nextBase: 65, nextPerLevel: 40, maxLevel: 60 },
   /** Hero size by stage (ТЗ 3.1 size s): scale = scaleBase + scalePerSize * s, mass multiplier likewise. */
   stage: { scaleBase: 0.55, scalePerSize: 0.5, massBase: 0.6, massPerSize: 0.8 },
   /** Player upgrades. Cost to go from lvl to lvl+1 = costBase * costGrowth^(lvl-1). */
   stats: {
     maxLevel: 100,
     costBase: 30,
-    costGrowth: 1.15,
+    costGrowth: 1.18,
     strengthPerLevel: 0.08,
     agilitySpeedPerLevel: 0.03,
     agilitySpeedMax: 1.8,

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { RING, edgeSide, ringFrame, ringPoint, ringPos, surfaceSlope, surfaceY } from '../src/arena/ring';
+import { BALANCE } from '../src/config/balance';
 import { knockback } from '../src/combat/combat';
 import { EventBus } from '../src/core/EventBus';
 import type { GameEvents } from '../src/core/events';
@@ -62,8 +63,50 @@ describe('world', () => {
     e.stun = 10;
     e.vx = 14; // at the back end (-A, 0): +x points to the centre
     run(world, 3);
-    expect(flushes).toEqual([20]);
+    expect(flushes).toEqual([BALANCE.reward.flush]);
     expect(world.flushes).toBe(1);
+  });
+
+  it('a flushed bath plug plugs the drain: next flushes count as knock-offs until it clears', () => {
+    // A quiet level (one far-off pickle), so no random wave enemy falls in meanwhile.
+    const bus = new EventBus<GameEvents>();
+    const quiet = { id: 1, flushGoal: 1, waves: [{ enemies: [{ kind: 'pickle' as const }], interval: 999 }] };
+    const world = new World(quiet, bus, { rng: () => 0.5, noEvents: true });
+    const plugged: boolean[] = [];
+    bus.on('plugged', (e) => plugged.push(e.on));
+    const plug = world.spawnEnemy('plug', { angle: Math.PI, instant: true });
+    plug.stun = 10;
+    plug.vx = 14;
+    run(world, 3);
+    expect(world.flushes).toBe(0);
+    expect(world.knockouts).toBe(1);
+    expect(world.plugT).toBeGreaterThan(0);
+    const e = world.spawnEnemy('banana', { angle: Math.PI, instant: true });
+    e.stun = 10;
+    e.vx = 14;
+    run(world, 3);
+    expect(world.flushes).toBe(0);
+    expect(world.knockouts).toBe(2);
+    run(world, 10);
+    expect(world.plugT).toBe(0);
+    expect(plugged).toEqual([true, false]);
+  });
+
+  it('q-tip pokes the one behind it too', () => {
+    const { bus, world } = makeWorld();
+    const q = world.spawnEnemy('qtip', { angle: 0.3, instant: true });
+    const back = world.spawnEnemy('banana', { angle: 0.3, instant: true });
+    const pokes: number[] = [];
+    bus.on('poke', () => pokes.push(1));
+    // Player just in front, banana just behind (along x).
+    world.player.x = q.x + 0.7;
+    world.player.z = q.z;
+    back.x = q.x - 0.7;
+    back.z = q.z;
+    back.stun = 10;
+    run(world, 1);
+    expect(pokes.length).toBeGreaterThan(0);
+    expect(back.wetness).toBeGreaterThan(0);
   });
 
   it('enemy pushed outward is a knockout', () => {
@@ -75,7 +118,7 @@ describe('world', () => {
     e.vx = -14;
     run(world, 1);
     expect(ko).toBe(1);
-    expect(world.coins).toBe(10);
+    expect(world.coins).toBe(BALANCE.reward.knockout);
   });
 
   it('the pickle is worth triple', () => {
@@ -83,7 +126,7 @@ describe('world', () => {
     const e = world.spawnEnemy('pickle', { angle: Math.PI, instant: true });
     e.vx = -14;
     run(world, 1);
-    expect(world.coins).toBe(30);
+    expect(world.coins).toBe(BALANCE.reward.knockout * 3);
   });
 
   it('player falling outside loses a life and respawns', () => {
@@ -120,7 +163,7 @@ describe('physics', () => {
 
   it('holding "along the rim" circles the oval without drifting off', () => {
     // A level that never ends: the second pickle waits forever.
-    const endless = { id: 1, introKey: '', flushGoal: 1, waves: [{ enemies: [{ kind: 'pickle' as const }, { kind: 'pickle' as const }], interval: 999 }] };
+    const endless = { id: 1, flushGoal: 1, waves: [{ enemies: [{ kind: 'pickle' as const }, { kind: 'pickle' as const }], interval: 999 }] };
     const world = new World(endless, new EventBus<GameEvents>(), { rng: () => 0.5, noEvents: true });
     const p = world.player;
     let a = 0;
@@ -269,7 +312,7 @@ describe('progression', () => {
     expect(kinds.size).toBeGreaterThanOrEqual(6);
     expect(getLevel(4)).toEqual(getLevel(4));
     expect(getLevel(1).waves.length).toBeGreaterThanOrEqual(3);
-    expect(getLevel(5).waves.at(-1)!.enemies.some((e) => e.giant)).toBe(true);
+    expect(getLevel(6).waves.at(-1)!.enemies.some((e) => e.giant)).toBe(true);
     expect(getLevel(40).waves.length).toBeLessThanOrEqual(6);
   });
 
