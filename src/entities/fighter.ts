@@ -1,0 +1,151 @@
+import { BALANCE } from '../config/balance';
+import { ENEMIES, GIANT } from '../config/enemies';
+import type { Side } from '../arena/ring';
+
+export type EnemyKind = 'banana' | 'match' | 'dumpling' | 'crumb';
+export type FighterKind = 'player' | EnemyKind;
+
+/**
+ * spawning – jumping onto the rim (from water or after respawn)
+ * active   – on the rim, can fight
+ * falling  – in the air after crossing an edge
+ * sinking  – swirling down the drain
+ * down     – lying on the floor
+ * gone     – removed
+ */
+export type FighterState = 'spawning' | 'active' | 'falling' | 'sinking' | 'down' | 'gone';
+
+export interface SpawnArc {
+  fx: number;
+  fy: number;
+  fz: number;
+  tx: number;
+  tz: number;
+  dur: number;
+  peak: number;
+}
+
+export interface Fighter {
+  id: number;
+  kind: FighterKind;
+  name: string;
+  giant: boolean;
+  /** Visual scale (giants are bigger). */
+  scale: number;
+  x: number;
+  y: number;
+  z: number;
+  /** Previous-step position for render interpolation. */
+  px: number;
+  py: number;
+  pz: number;
+  /** Impulse (knockback / dash / slip) velocity, decays with friction. */
+  vx: number;
+  vz: number;
+  /** Controlled movement velocity. */
+  mx: number;
+  mz: number;
+  vy: number;
+  /** Height above the rim surface. */
+  hop: number;
+  /** Direction in XZ: (cos facing, sin facing). */
+  facing: number;
+  radius: number;
+  mass: number;
+  speed: number;
+  power: number;
+  softness: number;
+  /** Multiplier on incoming wetness. */
+  dmgTaken: number;
+  /** Chance of a critical hit. */
+  crit: number;
+  /** Extra attack reach. */
+  reach: number;
+  /** Multiplier on own cooldowns. */
+  cdMul: number;
+  /** Knockback multiplier in percent, like platform fighters. */
+  wetness: number;
+  state: FighterState;
+  stateT: number;
+  fallSide: Side | null;
+  stun: number;
+  attackCd: number;
+  attackT: number;
+  windupT: number;
+  dashT: number;
+  dashCd: number;
+  invuln: number;
+  slipT: number;
+  wetSlow: number;
+  hitFlash: number;
+  dashHits: Set<number>;
+  lastHitBy: number | null;
+  spawn: SpawnArc | null;
+  ai: { peelTimer: number; wanderDir: number; panicT: number; panicCd: number; panicDir: number; turnT: number };
+}
+
+let nextId = 1;
+
+export function createFighter(kind: FighterKind, name: string, giant = false): Fighter {
+  const s = kind === 'player' ? { ...BALANCE.player, radius: BALANCE.player.radius } : ENEMIES[kind];
+  const g = giant ? GIANT : null;
+  return {
+    id: nextId++,
+    kind,
+    name,
+    giant,
+    scale: g ? g.scale : 1,
+    x: 0,
+    y: 0,
+    z: 0,
+    px: 0,
+    py: 0,
+    pz: 0,
+    vx: 0,
+    vz: 0,
+    mx: 0,
+    mz: 0,
+    vy: 0,
+    hop: 0,
+    facing: 0,
+    radius: s.radius * (g ? g.radius : 1),
+    mass: s.mass * (g ? g.mass : 1),
+    speed: s.speed * (g ? g.speed : 1),
+    power: s.power * (g ? g.power : 1),
+    softness: s.softness * (g ? g.softness : 1),
+    dmgTaken: 1,
+    crit: 0,
+    reach: 0,
+    cdMul: 1,
+    wetness: 0,
+    state: 'active',
+    stateT: 0,
+    fallSide: null,
+    stun: 0,
+    attackCd: 0,
+    attackT: 0,
+    windupT: 0,
+    dashT: 0,
+    dashCd: 0,
+    invuln: 0,
+    slipT: 0,
+    wetSlow: 0,
+    hitFlash: 0,
+    dashHits: new Set(),
+    lastHitBy: null,
+    spawn: null,
+    ai: {
+      peelTimer: 3 + Math.random() * 3,
+      wanderDir: Math.random() < 0.5 ? -1 : 1,
+      panicT: 0,
+      panicCd: 2 + Math.random() * 3,
+      panicDir: 0,
+      turnT: 0,
+    },
+  };
+}
+
+export function setState(f: Fighter, state: FighterState): void {
+  f.state = state;
+  f.stateT = 0;
+}

@@ -1,0 +1,146 @@
+import { BALANCE } from '../../config/balance';
+import { ENEMIES } from '../../config/enemies';
+import { RING } from '../../arena/ring';
+import { dirTo, distance, inArc, wrapAngle } from '../../combat/combat';
+import type { EnemyKind, Fighter } from '../fighter';
+import type { World } from '../../core/World';
+
+/**
+ * Shared enemy brain: chase the player around the rim, wind up, slap.
+ * Per-kind quirks come from the def: peels (banana), panics (match).
+ */
+export function updateEnemy(w: World, f: Fighter, dt: number): void {
+  const def = ENEMIES[f.kind as EnemyKind];
+  f.mx = 0;
+  f.mz = 0;
+
+  if (def.panics) updatePanicTimers(w, f, dt);
+  if (f.ai.panicT > 0) {
+    panicRun(w, f, dt);
+    return;
+  }
+
+  if (f.stun > 0) {
+    f.windupT = 0;
+    return;
+  }
+
+  if (def.peels) {
+    f.ai.peelTimer -= dt;
+    if (f.ai.peelTimer <= 0) {
+      const [a, b] = BALANCE.peel.every;
+      f.ai.peelTimer = a + w.rng() * (b - a);
+      w.dropPeel(f);
+    }
+  }
+
+  const p = w.player;
+
+  if (f.windupT > 0) {
+    f.windupT -= dt;
+    if (f.windupT <= 0) {
+      f.attackT = BALANCE.slap.duration;
+      f.attackCd = def.cooldown;
+      w.bus.emit('swing', { fighter: f });
+      if (p.state === 'active' && inArc(f, p, def.attackRange * f.scale + 0.15, 110)) {
+        w.hit(f, p, def.dmg, def.baseKb, dirTo(f, p));
+      }
+    }
+    return;
+  }
+
+  const r = Math.hypot(f.x, f.z) || 1;
+  const ux = f.x / r;
+  const uz = f.z / r;
+  let ax: number;
+  let az: number;
+
+  if (p.state !== 'active') {
+    ax = -uz * f.ai.wanderDir;
+    az = ux * f.ai.wanderDir;
+    const c = centreLine(r, ux, uz, 1);
+    move(f, ax + c.x, az + c.z, f.speed * 0.4);
+    return;
+  }
+
+  const dist = distance(f, p);
+  if (dist < f.radius + p.radius + def.attackRange * f.scale && f.attackCd <= 0) {
+    const d = dirTo(f, p);
+    f.facing = Math.atan2(d.z, d.x);
+    f.windupT = def.windup;
+    w.bus.emit('windup', { fighter: f });
+    return;
+  }
+
+  const angF = Math.atan2(f.z, f.x);
+  const angP = Math.atan2(p.z, p.x);
+  const dA = wrapAngle(angP - angF);
+  if (Math.abs(dA) * RING.R > 1.6) {
+    const s = Math.sign(dA);
+    ax = -uz * s;
+    az = ux * s;
+  } else {
+    ax = p.x - f.x;
+    az = p.z - f.z;
+    const l = Math.hypot(ax, az) || 1;
+    ax /= l;
+    az /= l;
+  }
+  const c = centreLine(r, ux, uz, 1);
+  const stopDist = f.radius + p.radius + 0.25;
+  if (dist > stopDist) move(f, ax + c.x, az + c.z, f.speed);
+  else f.facing = Math.atan2(p.z - f.z, p.x - f.x);
+}
+
+function updatePanicTimers(w: World, f: Fighter, dt: number): void {
+  const P = BALANCE.panic;
+  if (f.ai.panicT > 0) {
+    f.ai.panicT -= dt;
+    if (f.ai.panicT <= 0) f.ai.panicCd = P.cooldown;
+    return;
+  }
+  f.ai.panicCd -= dt;
+  if (f.ai.panicCd <= 0 && f.stun <= 0 && f.windupT <= 0 && w.rng() < P.chancePerSec * dt) {
+    f.ai.panicT = P.duration;
+    f.ai.turnT = 0;
+    f.ai.panicDir = w.rng() * Math.PI * 2;
+    w.bus.emit('panic', { fighter: f });
+  }
+}
+
+/** On fire: run around blindly, burn whoever you bump into (even friends), maybe fall off. */
+function panicRun(w: World, f: Fighter, dt: number): void {
+  const P = BALANCE.panic;
+  f.windupT = 0;
+  f.ai.turnT -= dt;
+  if (f.ai.turnT <= 0) {
+    f.ai.turnT = P.turnEvery;
+    f.ai.panicDir += (w.rng() - 0.5) * 2.5;
+  }
+  const r = Math.hypot(f.x, f.z) || 1;
+  const c = centreLine(r, f.x / r, f.z / r, 0.35);
+  move(f, Math.cos(f.ai.panicDir) + c.x, Math.sin(f.ai.panicDir) + c.z, f.speed * P.speedMul);
+  if (f.attackCd > 0) return;
+  for (const o of w.fighters) {
+    if (o === f || o.state !== 'active') continue;
+    if (distance(f, o) < f.radius + o.radius + 0.05) {
+      w.hit(f, o, P.dmg, P.baseKb, dirTo(f, o));
+      f.attackCd = 0.4;
+      break;
+    }
+  }
+}
+
+function centreLine(r: number, ux: number, uz: number, strength: number): { x: number; z: number } {
+  const off = r - RING.R;
+  const k = (Math.abs(off) > 0.45 ? 2.2 : 0.8) * strength;
+  return { x: -ux * off * k, z: -uz * off * k };
+}
+
+function move(f: Fighter, ax: number, az: number, speed: number): void {
+  const l = Math.hypot(ax, az);
+  if (l < 1e-4) return;
+  f.mx = (ax / l) * speed;
+  f.mz = (az / l) * speed;
+  f.facing = Math.atan2(f.mz, f.mx);
+}

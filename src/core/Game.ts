@@ -1,0 +1,277 @@
+import { RING } from '../arena/ring';
+import { Sfx } from '../audio/Sfx';
+import { enemyName } from '../entities/enemies/nameGenerator';
+import { FxText } from '../fx/FxText';
+import { t, tRandom } from '../i18n';
+import { getLevel, levelReward } from '../levels/levels';
+import { loadSave, writeSave, type SaveData } from '../platform/save';
+import { computePlayerStats, isMaxed, statCost, type StatId } from '../progression/stats';
+import { GameRenderer } from '../render/Renderer';
+import { Hud } from '../ui/Hud';
+import { Screens } from '../ui/Screens';
+import { EventBus } from './EventBus';
+import type { GameEvents } from './events';
+import { Input } from './Input';
+import { NO_INPUT, World, type SimInput } from './World';
+
+const STEP = 1 / 60;
+type Phase = 'menu' | 'playing' | 'paused' | 'over' | 'shop';
+
+export class Game {
+  private bus = new EventBus<GameEvents>();
+  private world!: World;
+  private readonly renderer: GameRenderer;
+  private readonly input: Input;
+  private readonly sfx = new Sfx();
+  private readonly hud: Hud;
+  private readonly screens: Screens;
+  private readonly fx: FxText;
+  private phase: Phase = 'menu';
+  private acc = 0;
+  private last = performance.now();
+  private hitstop = 0;
+  private save: SaveData = loadSave();
+
+  constructor() {
+    const $ = (id: string) => document.getElementById(id)!;
+    this.renderer = new GameRenderer($('game') as HTMLCanvasElement, $('labels'));
+    this.input = new Input($('game') as HTMLCanvasElement, $('touch'));
+    this.hud = new Hud($('hud'), () => {
+      if (this.phase === 'playing') this.pause();
+    });
+    this.screens = new Screens($('screens'));
+    this.fx = new FxText($('fx'));
+
+    this.newWorld();
+    this.showMenu();
+
+    window.addEventListener('keydown', (e) => {
+      if (e.code === 'Escape' || e.code === 'KeyP') {
+        if (this.phase === 'playing') this.pause();
+        else if (this.phase === 'paused') this.resume();
+      }
+    });
+    document.addEventListener('visibilitychange', () => {
+      if (document.hidden && this.phase === 'playing') this.pause();
+    });
+    window.addEventListener('blur', () => {
+      if (this.phase === 'playing') this.pause();
+    });
+
+    if (import.meta.env.DEV) (window as unknown as { __game: Game }).__game = this;
+    requestAnimationFrame((n) => this.frame(n));
+  }
+
+  private showMenu(): void {
+    this.newWorld();
+    this.setPhase('menu');
+    this.screens.menu(this.save, () => this.start(), () => this.showShop(() => this.showMenu()));
+  }
+
+  private showShop(onBack: () => void): void {
+    this.setPhase('shop');
+    this.screens.shop(this.save, (id) => this.buy(id), () => this.start(), onBack);
+  }
+
+  private buy(id: StatId): boolean {
+    const lvl = this.save.stats[id];
+    const cost = statCost(lvl);
+    if (isMaxed(lvl) || this.save.coins < cost) return false;
+    this.save.coins -= cost;
+    this.save.stats[id] = lvl + 1;
+    writeSave(this.save);
+    this.sfx.init();
+    this.sfx.upgrade();
+    return true;
+  }
+
+  private start(): void {
+    this.sfx.init();
+    this.sfx.setMuted(false);
+    this.newWorld();
+    this.hud.bank = this.save.coins;
+    this.screens.hide();
+    this.fx.clear();
+    this.setPhase('playing');
+    this.fx.banner(t(this.world.level.introKey), 'intro');
+  }
+
+  private pause(): void {
+    this.setPhase('paused');
+    this.sfx.setMuted(true);
+    this.screens.pause(
+      () => this.resume(),
+      () => {
+        // Leaving keeps what was earned so far.
+        this.save.coins += this.world.coins;
+        writeSave(this.save);
+        this.sfx.setMuted(false);
+        this.showMenu();
+      },
+    );
+  }
+
+  private resume(): void {
+    this.screens.hide();
+    this.sfx.setMuted(false);
+    this.setPhase('playing');
+    this.last = performance.now();
+  }
+
+  private setPhase(p: Phase): void {
+    this.phase = p;
+    this.hud.setVisible(p === 'playing' || p === 'paused');
+    this.input.setEnabled(p === 'playing');
+  }
+
+  private newWorld(): void {
+    this.bus.clear();
+    this.world = new World(getLevel(this.save.level), this.bus, { nameFor: enemyName, player: computePlayerStats(this.save.stats) });
+    this.bindEvents();
+    this.acc = 0;
+  }
+
+  private frame(now: number): void {
+    const dt = Math.min(0.1, (now - this.last) / 1000);
+    this.last = now;
+
+    if (this.phase === 'playing' || this.phase === 'over') {
+      if (this.hitstop > 0) {
+        this.hitstop -= dt;
+      } else {
+        this.acc += dt;
+        let input: SimInput = this.phase === 'playing' ? this.readInput() : NO_INPUT;
+        while (this.acc >= STEP) {
+          this.world.step(STEP, input);
+          input = { ...input, attack: false, dash: false };
+          this.acc -= STEP;
+        }
+      }
+    }
+
+    this.renderer.sync(this.world, this.acc / STEP, this.phase === 'paused' ? 0 : dt);
+    this.hud.update(this.world);
+    this.renderer.render();
+    requestAnimationFrame((n) => this.frame(n));
+  }
+
+  private readInput(): SimInput {
+    const i = this.input.read();
+    const { right, fwd } = this.renderer.groundBasis();
+    return {
+      mx: right.x * i.x + fwd.x * i.y,
+      mz: right.z * i.x + fwd.z * i.y,
+      attack: i.attack,
+      dash: i.dash,
+    };
+  }
+
+  private popAt(text: string, x: number, y: number, z: number, cls = ''): void {
+    const p = this.renderer.worldToScreen(x, y, z);
+    this.fx.pop(text, p.x, p.y, cls);
+  }
+
+  private bindEvents(): void {
+    const b = this.bus;
+    const r = this.renderer;
+    const parts = r.particles;
+
+    b.on('swing', () => this.sfx.swing());
+    b.on('hit', ({ target, strength, crit }) => {
+      this.sfx.slap();
+      if (crit) {
+        this.sfx.crit();
+        this.popAt(t('fx.crit'), target.x, target.y + 1.9, target.z, 'crit');
+        this.hitstop = 0.1;
+      }
+      if (target.kind === 'player') this.sfx.squeak();
+      r.squash(target.id);
+      parts.burst(target.x, target.y + 0.6, target.z, 8, target.kind === 'player' ? 0xffffff : 0xffe066, { speed: 3 + strength * 0.3, size: 0.07 });
+      this.popAt(tRandom('fx.slap'), target.x, target.y + 1.2, target.z, strength > 8 ? 'strong' : '');
+      r.addShake(0.12 + strength * 0.03);
+      if (strength > 7) this.hitstop = 0.07;
+    });
+    b.on('dash', ({ fighter: f }) => {
+      this.sfx.dash();
+      parts.burst(f.x, f.y + 0.2, f.z, 6, 0xffffff, { speed: 2, up: 1, size: 0.06, life: 0.4 });
+    });
+    b.on('spawn', ({ fighter: f }) => {
+      this.sfx.pop();
+      parts.burst(f.x, RING.waterY + 0.1, f.z, 14, 0x7fe3f0, { speed: 2.5, up: 5, size: 0.1 });
+    });
+    b.on('landed', ({ fighter: f }) => {
+      parts.burst(f.x, f.y + 0.05, f.z, 6, 0xdde6f0, { speed: 2, up: 1.5, size: 0.06, life: 0.35 });
+    });
+    b.on('fell', ({ fighter: f, side }) => {
+      if (side === 'out') this.sfx.whistle();
+      if (f.kind !== 'player' && side === 'out') this.popAt(t('fx.knockout'), f.x, f.y + 1, f.z, 'ko');
+    });
+    b.on('knockout', ({ fighter: f, coins }) => {
+      this.popAt(`+${coins}`, f.x, f.y + 0.3, f.z, 'coins');
+      this.hud.bumpCoins();
+    });
+    b.on('splash', ({ x, z }) => {
+      this.sfx.splash();
+      parts.burst(x, RING.waterY + 0.1, z, 26, 0x6fdcee, { speed: 4, up: 7, size: 0.12, life: 0.8 });
+      parts.burst(x, RING.waterY + 0.1, z, 10, 0xffffff, { speed: 3, up: 8, size: 0.08, life: 0.7 });
+    });
+    b.on('flush', ({ fighter: f, combo, coins }) => {
+      this.sfx.flush(combo);
+      r.toilet.flush(0.8 + combo * 0.3);
+      r.addShake(0.35 + combo * 0.08);
+      this.hitstop = 0.08;
+      const key = combo === 1 ? 'fx.flush1' : combo === 2 ? 'fx.flush2' : combo === 3 ? 'fx.flush3' : 'fx.flushN';
+      this.fx.banner(t(key, { n: combo }), `flush c${Math.min(combo, 4)}`);
+      this.popAt(`+${coins}`, f.x, RING.waterY + 1.5, f.z, 'coins');
+      this.hud.bumpCoins();
+    });
+    b.on('landFloor', ({ fighter: f }) => {
+      this.sfx.thud();
+      parts.burst(f.x, f.y + 0.1, f.z, 10, 0xffffff, { speed: 3, up: 3, size: 0.09 });
+    });
+    b.on('peelDrop', () => this.sfx.plop());
+    b.on('panic', ({ fighter: f }) => {
+      this.sfx.fire();
+      this.popAt(tRandom('fx.panic'), f.x, f.y + 1.6, f.z, 'panic');
+    });
+    b.on('slip', ({ fighter: f }) => {
+      this.sfx.boing();
+      this.popAt(tRandom('fx.slip'), f.x, f.y + 1.2, f.z, 'slip');
+    });
+    b.on('playerFell', ({ side }) => {
+      const p = this.world.player;
+      this.popAt(t(side === 'in' ? 'fx.wet' : 'fx.fallOut'), p.x, p.y + 1.2, p.z, 'bad');
+      r.addShake(0.3);
+    });
+    b.on('wave', ({ index }) => {
+      if (index > 0) this.fx.banner(t('fx.wave', { n: index + 1 }), 'wave');
+    });
+    b.on('win', () => this.finish(true));
+    b.on('lose', () => this.finish(false));
+  }
+
+  private finish(won: boolean): void {
+    this.setPhase('over');
+    const w = this.world;
+    const n = w.level.id;
+    const reward = won ? levelReward(n) : 0;
+    const stars = w.stars;
+    this.save.coins += w.coins + reward;
+    if (won) {
+      this.save.level = n + 1;
+      this.save.maxLevel = Math.max(this.save.maxLevel, n + 1);
+      this.save.stars[n] = Math.max(this.save.stars[n] ?? 0, stars);
+    }
+    writeSave(this.save);
+    if (won) this.sfx.win();
+    else this.sfx.lose();
+    setTimeout(() => {
+      this.screens.results(
+        { won, world: w, levelNumber: n, stars, levelReward: reward, totalCoins: this.save.coins },
+        () => this.start(),
+        () => this.showShop(() => this.showMenu()),
+      );
+      if (won) setTimeout(() => this.sfx.stars(stars), 300);
+    }, 700);
+  }
+}
