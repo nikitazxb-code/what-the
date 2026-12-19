@@ -11,6 +11,8 @@ const git = (args, cwd) =>
 
 const remote = git(['remote', 'get-url', 'origin'], root);
 const head = git(['rev-parse', '--short', 'HEAD'], root);
+// The commit author comes from this repo's own git identity (there may be no global one).
+const who = ['user.name', 'user.email'].flatMap((k) => ['-c', `${k}=${git(['config', k], root)}`]);
 const tmp = mkdtempSync(join(tmpdir(), 'what-the-pages-'));
 try {
   cpSync(join(root, 'dist'), tmp, { recursive: true });
@@ -18,7 +20,7 @@ try {
   writeFileSync(join(tmp, '.nojekyll'), '');
   git(['init', '-q', '-b', 'gh-pages'], tmp);
   git(['add', '-A'], tmp);
-  git(['commit', '-q', '-m', `Deploy ${head}`], tmp);
+  git([...who, 'commit', '-q', '-m', `Deploy ${head}`], tmp);
   git(['push', '-q', '-f', remote, 'gh-pages'], tmp);
   console.log(`Deployed ${head} to gh-pages`);
 } finally {
