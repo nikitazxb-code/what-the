@@ -74,6 +74,13 @@ body { font-family: 'Trebuchet MS', 'Arial Rounded MT Bold', 'Segoe UI', system-
 .tbtn.down { transform: translateY(4px); box-shadow: 0 2px 0 #1d1424; }
 .tbtn-attack { right: 24px; bottom: 34px; width: 108px; height: 108px; background: #ff5b6e; font-size: 20px; }
 .tbtn-dash { right: 146px; bottom: 26px; width: 80px; height: 80px; background: #4fb3ff; font-size: 15px; }
+.tbtn-ability { right: 40px; bottom: 160px; width: 76px; height: 76px; background: #9b6bff; font-size: 30px; }
+/* Ability cooldown: a shade that shrinks as --ability-cd goes 1 -> 0 (set by the HUD). */
+.tbtn-ability::after, .hud-ability::after { content: ''; position: absolute; inset: 0; border-radius: 50%; background: conic-gradient(rgba(29,20,36,0.6) calc(var(--ability-cd, 0) * 360deg), transparent 0); pointer-events: none; }
+.hud-ability { position: absolute; right: 20px; bottom: 20px; width: 64px; height: 64px; border-radius: 50%; border: 4px solid #1d1424; background: #9b6bff; color: #fff; display: flex; align-items: center; justify-content: center; font-size: 28px; box-shadow: 0 5px 0 #1d1424; }
+.hud-ability .key { position: absolute; bottom: -8px; right: -6px; font-size: 13px; font-weight: 900; background: #fff7e6; color: #1d1424; border: 2px solid #1d1424; border-radius: 8px; padding: 0 5px; }
+.hud-ability.ready { animation: bump 0.3s ease-out; }
+@media (pointer: coarse) { .hud-ability { display: none; } }
 
 /* Screens */
 #screens { position: absolute; inset: 0; display: none; align-items: center; justify-content: center; background: rgba(29,20,36,0.45); }
@@ -102,6 +109,23 @@ body { font-family: 'Trebuchet MS', 'Arial Rounded MT Bold', 'Segoe UI', system-
 .pause-btn:active { transform: translateY(3px); box-shadow: 0 1px 0 #1d1424; }
 .coin-icon.small { width: 18px; height: 18px; display: inline-block; vertical-align: -3px; margin-right: 5px; }
 .coin-chip { display: inline-flex; align-items: center; font-weight: 900; font-size: 20px; color: #1d1424; background: #ffe58a; border: 3px solid #1d1424; border-radius: 999px; padding: 3px 12px 3px 6px; }
+.hero-bar { margin: 8px 0 4px; text-align: left; }
+.hero-head { font-size: 16px; font-weight: 800; display: flex; gap: 6px; align-items: baseline; flex-wrap: wrap; }
+.hero-gain { margin-left: auto; color: #2f9e44; font-weight: 900; }
+.xp-track { height: 14px; border: 3px solid #1d1424; border-radius: 999px; background: #fff; overflow: hidden; margin-top: 4px; }
+.xp-fill { height: 100%; background: linear-gradient(90deg, #9b6bff, #ff5fd2); border-radius: 999px; animation: xpgrow 0.8s ease-out; }
+@keyframes xpgrow { from { width: 0; } }
+.hero-next { font-size: 12px; font-weight: 700; opacity: 0.6; margin-top: 3px; }
+.hero-up { font-weight: 900; font-size: 20px; color: #9b6bff; margin-top: 8px; animation: bump 0.5s ease-out 0.4s both; }
+.panel.evo { text-align: center; }
+.evo-title { font-weight: 900; font-size: 22px; opacity: 0.75; }
+.evo-name { font-weight: 900; font-size: 38px; color: #9b6bff; text-shadow: 0 3px 0 #1d1424; margin: 6px 0; animation: evo-pop 0.7s cubic-bezier(.2,1.6,.4,1) both 0.3s; }
+@keyframes evo-pop { from { transform: scale(0.2) rotate(-12deg); opacity: 0; } }
+.evo-pic { margin: 10px auto; animation: evo-spin 1.2s ease-out both; }
+@keyframes evo-spin { from { transform: scale(0.3) rotate(-540deg); } }
+.evo-unlocks { background: #f3ecff; border: 3px solid #1d1424; border-radius: 16px; padding: 8px 12px; margin: 8px 0 12px; text-align: left; }
+.evo-unlocks-title { font-weight: 900; margin-bottom: 4px; }
+.evo-skill { font-weight: 800; font-size: 16px; }
 .chip { display: inline-block; font-weight: 900; font-size: 18px; background: #c9ecff; border: 3px solid #1d1424; border-radius: 999px; padding: 4px 14px; }
 .menu-row { display: flex; justify-content: center; gap: 10px; margin-bottom: 4px; }
 .mid-btn { margin-top: 14px; font-family: inherit; font-size: 20px; font-weight: 900; color: #fff; text-shadow: 0 2px 0 #1d1424; background: #4fb3ff; border: 4px solid #1d1424; border-radius: 16px; box-shadow: 0 6px 0 #1d1424; padding: 10px 26px; cursor: pointer; }

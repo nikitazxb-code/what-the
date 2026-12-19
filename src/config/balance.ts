@@ -2,6 +2,28 @@
 export const BALANCE = {
   player: { speed: 6.2, power: 1, softness: 1, mass: 0.8, radius: 0.36, lives: 3 },
   slap: { range: 0.85, arcDeg: 160, dmg: 10, baseKb: 7, cooldown: 0.24, duration: 0.16 },
+  /**
+   * Player punches: jab-jab-shove. Each swing steps forward (impulse kept under physics.lipBreak so it never
+   * hops over the rim's edge), aim assist turns toward the nearest enemy within assistReach.
+   */
+  punch: {
+    range: 1.0,
+    step: 1.8,
+    assistReach: 2.2,
+    /** Swings within this time chain into a combo; every comboLen-th is a two-handed shove. */
+    comboWindow: 0.6,
+    comboLen: 3,
+    /** A press during the cooldown is remembered this long and fires as soon as it ends. */
+    buffer: 0.2,
+    /** Attacking during a dash or this soon after it is a ram: an instant shove, whatever the combo. */
+    ramWindow: 0.3,
+    shove: { dmgMul: 1.4, kbMul: 1.6, range: 0.3, step: 2.1, duration: 0.24, cooldown: 0.38 },
+  },
+  /**
+   * Paper plane (ability, L / RMB): tears off a sheet and launches it forward. Homes gently toward
+   * the enemy nearest the aim line (within assistDeg / assistRange) and shoves the first one it touches.
+   */
+  plane: { cooldown: 2.2, speed: 11, life: 1.0, dmg: 9, baseKb: 7.5, radius: 0.35, height: 0.75, turnRate: 3.5, assistDeg: 70, assistRange: 9, throwDuration: 0.28 },
   dash: { speed: 12, duration: 0.18, cooldown: 0.55, dmg: 6, baseKb: 6 },
   physics: {
     friction: 5,
@@ -64,6 +86,10 @@ export const BALANCE = {
   levelScale: { power: 1.06, softness: 1.05, speedPerLevel: 0.015, speedMax: 1.25 },
   /** Coins for finishing a level: base + perLevel * level. */
   levelReward: { base: 40, perLevel: 15 },
+  /** Hero XP: per knockout, extra per flush, for a win (base + per level number). XP to next = nextBase + nextPerLevel * level. */
+  xp: { knockout: 10, flush: 5, winBase: 30, winPerLevel: 5, nextBase: 60, nextPerLevel: 40, maxLevel: 60 },
+  /** Hero size by stage (ТЗ 3.1 size s): scale = scaleBase + scalePerSize * s, mass multiplier likewise. */
+  stage: { scaleBase: 0.55, scalePerSize: 0.5, massBase: 0.6, massPerSize: 0.8 },
   /** Player upgrades. Cost to go from lvl to lvl+1 = costBase * costGrowth^(lvl-1). */
   stats: {
     maxLevel: 100,

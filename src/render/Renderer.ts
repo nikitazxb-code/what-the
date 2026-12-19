@@ -1,6 +1,8 @@
 import * as THREE from 'three';
 import { RING, edgeSide, newFrame, ringFrame, ringPos, surfaceSlope, surfaceY } from '../arena/ring';
 import { CAMERA } from '../config/camera';
+import { BALANCE } from '../config/balance';
+import { STAGES } from '../entities/player/stages';
 import type { World } from '../core/World';
 import type { Fighter } from '../entities/fighter';
 import { wrapAngle } from '../combat/combat';
@@ -11,8 +13,9 @@ import {
   buildCrumb,
   buildDumpling,
   buildMatch,
-  buildPaperScrap,
+  buildPaperHero,
   buildPeel,
+  buildPaperPlane,
   buildPickle,
   buildRoach,
   buildRubber,
@@ -23,7 +26,7 @@ import { buildDuck, buildToilet, type ToiletView } from './toilet';
 import { outlined, toon } from './materials';
 
 const BUILDERS: Record<Fighter['kind'], () => CharParts> = {
-  player: buildPaperScrap,
+  player: () => buildPaperHero(),
   banana: buildBanana,
   match: buildMatch,
   dumpling: buildDumpling,
@@ -74,6 +77,9 @@ export class GameRenderer {
   private readonly gl: THREE.WebGLRenderer;
   private readonly views = new Map<number, CharView>();
   private readonly peelViews = new Map<number, THREE.Object3D>();
+  private readonly planeViews = new Map<number, THREE.Object3D>();
+  /** Spare plane meshes, reused instead of rebuilt. */
+  private readonly planePool: THREE.Object3D[] = [];
   private readonly look = new THREE.Vector3();
   /** Camera azimuth around the bowl: atan2(z, x) of its position. Follows the player. */
   private camAz = Math.PI / 4;
@@ -204,6 +210,49 @@ export class GameRenderer {
     this.punch = Math.min(0.25, this.punch + amount);
   }
 
+  private syncPlanes(world: World, alpha: number): void {
+    for (const [id, m] of this.planeViews) {
+      if (world.planes.some((p) => p.id === id)) continue;
+      m.visible = false;
+      this.planePool.push(m);
+      this.planeViews.delete(id);
+    }
+    for (const p of world.planes) {
+      let m = this.planeViews.get(p.id);
+      if (!m) {
+        m = this.planePool.pop() ?? buildPaperPlane();
+        if (!m.parent) this.scene.add(m);
+        m.visible = true;
+        m.scale.setScalar(CAMERA.charScale * 1.1);
+        this.planeViews.set(p.id, m);
+      }
+      const x = p.px + (p.x - p.px) * alpha;
+      const z = p.pz + (p.z - p.pz) * alpha;
+      // Slight bob and a wobbly bank, like a real throw.
+      m.position.set(x, p.y + Math.sin(p.age * 14) * 0.06, z);
+      m.rotation.set(-0.08, Math.atan2(p.dx, p.dz), Math.sin(p.age * 9) * 0.35, 'YXZ');
+      if (Math.random() < 0.5) this.particles.burst(x - p.dx * 0.3, p.y, z - p.dz * 0.3, 1, 0xffffff, { speed: 0.2, up: 0.2, size: 0.05, life: 0.25, grav: 0 });
+    }
+  }
+
+  /** Air swoosh in front of a swinging fighter: an arc of puffs, wider for a shove. */
+  swoosh(f: Fighter, wide: boolean): void {
+    const n = wide ? 9 : 6;
+    const r = f.radius + (wide ? 0.75 : 0.6);
+    const spread = wide ? 1.4 : 1.0;
+    const y = f.y + 0.55 * CAMERA.charScale * f.scale;
+    for (let i = 0; i < n; i++) {
+      const a = f.facing + (i / (n - 1) - 0.5) * spread;
+      this.particles.burst(f.x + Math.cos(a) * r, y, f.z + Math.sin(a) * r, 1, 0xffffff, {
+        speed: 1.2,
+        up: 0.6,
+        size: wide ? 0.11 : 0.08,
+        life: 0.22,
+        grav: 0,
+      });
+    }
+  }
+
   squash(id: number): void {
     const v = this.views.get(id);
     if (v) v.squash = 1;
@@ -254,6 +303,7 @@ export class GameRenderer {
       this.peelViews.delete(id);
     }
 
+    this.syncPlanes(world, alpha);
     this.syncDucks(world);
     this.syncHazards(world, dt);
     this.toilet.update(dt, this.time, this.camAz);
@@ -345,7 +395,7 @@ export class GameRenderer {
   }
 
   private createView(f: Fighter): CharView {
-    const parts = BUILDERS[f.kind]();
+    const parts = f.kind === 'player' ? buildPaperHero(STAGES[Math.max(1, Math.min(STAGES.length, f.stage)) - 1].model) : BUILDERS[f.kind]();
     this.scene.add(parts.group);
     const shadow = new THREE.Mesh(this.shadowGeo, this.shadowMat);
     shadow.rotation.x = -Math.PI / 2;
@@ -411,13 +461,8 @@ export class GameRenderer {
     v.wasAir = airborne;
 
     // ---- orientation: smooth turn, lean into acceleration, bank in turns, follow the rim's curve ----
-    let yawT = Math.PI / 2 - f.facing;
-    if (f.kind === 'player') {
-      // The hero is a flat sheet: keep it turned to the camera, only leaning toward its heading.
-      const camYaw = Math.PI / 2 - this.camAz;
-      const rel = wrapAngle(yawT - camYaw);
-      yawT = camYaw + Math.max(-0.75, Math.min(0.75, Math.abs(rel) > Math.PI / 2 ? Math.sign(rel) * (Math.PI - Math.abs(rel)) : rel));
-    }
+    // Everyone, the hero included, turns fully toward where they're heading.
+    const yawT = Math.PI / 2 - f.facing;
     const dYaw = wrapAngle(yawT - v.yaw) * (f.state === 'sinking' ? 1 : ease(14));
     v.yaw = wrapAngle(v.yaw + dYaw);
     const yawRate = live ? dYaw / dt : 0;
@@ -437,9 +482,27 @@ export class GameRenderer {
     v.lean += (leanT - v.lean) * ease(9);
     v.roll += (rollT - v.roll) * ease(9);
 
-    let pitch = v.lean;
+    // Attack progress 0..1 (wind-up ~0..0.3, strike ~0.3..0.6, recover after).
+    const atk = f.attackT > 0 ? 1 - f.attackT / f.attackDur : -1;
+    const strike = atk < 0 ? 0 : atk < 0.3 ? -atk / 0.3 * 0.35 : atk < 0.6 ? (atk - 0.3) / 0.3 : 1 - (atk - 0.6) / 0.4;
+    const shove = f.kind === 'player' && f.combo === 2;
+    let pitch = v.lean + Math.max(0, strike) * (shove ? 0.35 : 0.15);
+    // Dash: dive forward like a charging rugby player (an attack during the dash takes over the arms).
+    const dashK = f.dashT > 0 && active ? Math.min(1, f.dashT / BALANCE.dash.duration) : 0;
+    pitch += dashK * 0.55;
+    // Hit recoil: snap the top of the body along the push, then settle back.
+    let roll = v.roll;
+    let hurt = 0;
+    if (f.hurtT > 0 && active) {
+      const k = f.hurtT / f.hurtDur;
+      hurt = 1 - k < 0.15 ? (1 - k) / 0.15 : k / 0.85;
+      const pushFwd = f.hurtX * fx + f.hurtZ * fz;
+      const pushSide = f.hurtX * fz - f.hurtZ * fx;
+      pitch += pushFwd * 0.7 * hurt;
+      roll -= pushSide * 0.6 * hurt;
+    }
     if (f.state === 'down') pitch = -Math.PI / 2;
-    g.rotation.set(pitch, v.yaw, v.roll, 'YXZ');
+    g.rotation.set(pitch, v.yaw, roll, 'YXZ');
     if (onRim && active) {
       // Stand perpendicular-ish to the curved porcelain.
       const sl = surfaceSlope(fr.d) * 0.75;
@@ -466,20 +529,66 @@ export class GameRenderer {
     v.armL.rotation.z = -0.35 - Math.abs(v.roll) * 0.6;
     v.armR.rotation.z = 0.35 + Math.abs(v.roll) * 0.6;
 
-    if (f.attackT > 0) {
-      const k = f.attackT / 0.18;
-      v.armR.rotation.x = -2.6 * k;
-      v.armR.rotation.z = 0.35 + 1.2 * (1 - k);
-      v.body.rotation.y = -0.5 * k;
+    v.armL.scale.y = v.armR.scale.y = 1;
+    if (atk >= 0) {
+      // strike < 0: pull back; strike > 0: punch out (arm stretches cartoonishly), then recover.
+      const out = Math.max(0, strike);
+      const back = Math.max(0, -strike) / 0.35;
+      if (shove) {
+        // Two-handed shove: both palms forward, body thrown into it.
+        for (const [arm, side] of [[v.armL, -1], [v.armR, 1]] as const) {
+          arm.rotation.x = 0.6 * back - 1.55 * out;
+          arm.rotation.z = side * (0.35 - 0.3 * out);
+          arm.scale.y = 1 + 1.3 * out;
+        }
+        v.body.rotation.y = 0;
+        v.body.position.y -= 0.04 * back;
+      } else {
+        // Alternating jabs: right on even swings, left on odd.
+        const left = f.kind === 'player' && f.combo % 2 === 1;
+        const arm = left ? v.armL : v.armR;
+        const side = left ? -1 : 1;
+        arm.rotation.x = 0.8 * back - 1.6 * out;
+        arm.rotation.z = side * (0.35 - 0.55 * out);
+        arm.scale.y = 1 + 1.6 * out;
+        v.body.rotation.y = side * (0.35 * back - 0.45 * out);
+      }
+    }
+    // Keep the glove round while the arm stretches.
+    v.armL.children[1].scale.y = 1 / v.armL.scale.y;
+    v.armR.children[1].scale.y = 1 / v.armR.scale.y;
+    if (f.throwT > 0) {
+      // Overhand throw with the right arm: from up-and-back to forward-down.
+      const k = 1 - f.throwT / BALANCE.plane.throwDuration;
+      const s = k < 0.35 ? k / 0.35 : 1;
+      v.armR.rotation.x = 2.5 - 3.8 * s * s;
+      v.armR.rotation.z = 0.2;
+      v.body.rotation.y = 0.4 - 0.8 * s;
+    }
+    if (hurt > 0) {
+      // Arms fly up, legs kick: "ouch!".
+      v.armL.rotation.z = -0.35 - 1.6 * hurt;
+      v.armR.rotation.z = 0.35 + 1.6 * hurt;
+      v.armL.rotation.x = v.armR.rotation.x = -0.4 * hurt;
+      v.legL.rotation.x = 0.5 * hurt;
+      v.legR.rotation.x = -0.3 * hurt;
     }
     if (f.windupT > 0) {
       v.body.rotation.x = -0.35 + Math.sin(t * 60) * 0.05;
       v.armR.rotation.x = 2.4;
       v.armL.rotation.x = 2.0;
     }
-    if (f.dashT > 0) {
-      v.body.rotation.x = 0.4;
-      v.armL.rotation.x = v.armR.rotation.x = 1.4;
+    if (dashK > 0 && atk < 0) {
+      v.armL.rotation.x = v.armR.rotation.x = 1.3 * dashK + 0.3;
+      v.armL.rotation.z = -0.35 - 0.7 * dashK;
+      v.armR.rotation.z = 0.35 + 0.7 * dashK;
+      v.legL.rotation.x = 0.9 * dashK;
+      v.legR.rotation.x = 0.4 * dashK;
+      v.body.rotation.y = 0;
+    }
+    if (dashK > 0 && live && Math.random() < dt * 70) {
+      // Speed puffs left behind at the feet.
+      this.particles.burst(x - fx * 0.3, y + 0.15, z - fz * 0.3, 1, 0xffffff, { speed: 0.6, up: 0.8, size: 0.1, life: 0.3, grav: 0 });
     }
     if (this.dancing && active && f.kind !== 'player') {
       // Party! Arms up, hips going.
@@ -516,7 +625,8 @@ export class GameRenderer {
       sy *= k;
     }
     const cs = CAMERA.charScale * f.scale;
-    g.scale.set(sx * cs, sy * cs, sx * cs);
+    // Dash stretches the body along its heading (local z).
+    g.scale.set(sx * cs, sy * (1 - 0.1 * dashK) * cs, sx * (1 + 0.3 * dashK) * cs);
     if (f.state === 'down') g.position.y = y + 0.08;
 
     const flash = f.hitFlash > 0 ? 0.6 : 0;

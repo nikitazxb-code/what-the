@@ -6,6 +6,7 @@ import { FxText } from '../fx/FxText';
 import { t, tRandom } from '../i18n';
 import { getLevel, levelReward } from '../levels/levels';
 import { loadSave, writeSave, type SaveData } from '../platform/save';
+import { addXp, levelXp, skillsOpenedAt, stageForLevel, stageHas, xpToNext } from '../entities/player/stages';
 import { computePlayerStats, isMaxed, statCost, type StatId } from '../progression/stats';
 import { GameRenderer } from '../render/Renderer';
 import { Hud } from '../ui/Hud';
@@ -106,8 +107,9 @@ export class Game {
     this.screens.pause(
       () => this.resume(),
       () => {
-        // Leaving keeps what was earned so far.
+        // Leaving keeps what was earned so far (coins and XP).
         this.save.coins += this.world.coins;
+        this.gainXp(levelXp(this.world.knockouts, this.world.flushes, false, this.world.level.id));
         writeSave(this.save);
         this.sfx.setMuted(false);
         this.music.setMuted(false);
@@ -132,7 +134,9 @@ export class Game {
 
   private newWorld(): void {
     this.bus.clear();
-    this.world = new World(getLevel(this.save.level), this.bus, { nameFor: enemyName, player: computePlayerStats(this.save.stats) });
+    const stage = stageForLevel(this.save.heroLevel).n;
+    this.world = new World(getLevel(this.save.level), this.bus, { nameFor: enemyName, player: computePlayerStats(this.save.stats), stage });
+    this.input.setSkills(stageHas(stage, 'dash'), stageHas(stage, 'plane'));
     this.bindEvents();
     this.acc = 0;
   }
@@ -149,7 +153,7 @@ export class Game {
         let input: SimInput = this.phase === 'playing' ? this.readInput() : NO_INPUT;
         while (this.acc >= STEP) {
           this.world.step(STEP, input);
-          input = { ...input, attack: false, dash: false };
+          input = { ...input, attack: false, dash: false, ability: false };
           this.acc -= STEP;
         }
       }
@@ -169,6 +173,7 @@ export class Game {
       mz: right.z * i.x + fwd.z * i.y,
       attack: i.attack,
       dash: i.dash,
+      ability: i.ability,
       basisAngle: angle,
     };
   }
@@ -183,9 +188,21 @@ export class Game {
     const r = this.renderer;
     const parts = r.particles;
 
-    b.on('swing', () => this.sfx.swing());
-    b.on('hit', ({ target, strength, crit }) => {
+    b.on('swing', ({ fighter, ram }) => {
+      this.sfx.swing();
+      if (fighter.kind === 'player') r.swoosh(fighter, fighter.combo === 2);
+      if (ram) this.popAt(t('fx.ram'), fighter.x, fighter.y + 2.1, fighter.z, 'strong');
+    });
+    b.on('hit', ({ attacker, target, strength, crit }) => {
       this.sfx.slap();
+      const shove = attacker?.kind === 'player' && attacker.combo === 2;
+      if (shove) {
+        this.sfx.shove();
+        r.addPunch(0.06);
+        r.addShake(0.2);
+        this.hitstop = Math.max(this.hitstop, 0.09);
+        parts.burst(target.x, target.y + 0.5, target.z, 10, 0xffffff, { speed: 5, up: 1.5, size: 0.1, life: 0.35 });
+      }
       if (strength > 9) r.addPunch(0.04);
       if (crit) {
         this.sfx.crit();
@@ -197,7 +214,16 @@ export class Game {
       parts.burst(target.x, target.y + 0.6, target.z, 8, target.kind === 'player' ? 0xffffff : 0xffe066, { speed: 3 + strength * 0.3, size: 0.07 });
       this.popAt(tRandom('fx.slap'), target.x, target.y + 1.2, target.z, strength > 8 ? 'strong' : '');
       r.addShake(0.12 + strength * 0.03);
-      if (strength > 7) this.hitstop = 0.07;
+      if (strength > 7) this.hitstop = Math.max(this.hitstop, 0.07);
+    });
+    b.on('throw', ({ fighter: f }) => {
+      this.sfx.paperThrow();
+      this.popAt(t('fx.plane'), f.x, f.y + 1.6, f.z, 'slip');
+      parts.burst(f.x, f.y + 0.7, f.z, 5, 0xffffff, { speed: 1.5, up: 1, size: 0.06, life: 0.3 });
+    });
+    b.on('planeGone', ({ plane, hit }) => {
+      this.sfx.crumple();
+      parts.burst(plane.x, plane.y, plane.z, hit ? 10 : 5, 0xfbf8ef, { speed: hit ? 3 : 1.5, up: 1.5, size: 0.07, life: 0.4 });
     });
     b.on('dash', ({ fighter: f }) => {
       this.sfx.dash();
@@ -292,6 +318,12 @@ export class Game {
     b.on('lose', () => this.finish(false));
   }
 
+  private gainXp(amount: number): void {
+    const r = addXp(this.save.heroLevel, this.save.xp, amount);
+    this.save.heroLevel = r.level;
+    this.save.xp = r.xp;
+  }
+
   private finish(won: boolean): void {
     this.setPhase('over');
     const w = this.world;
@@ -299,6 +331,10 @@ export class Game {
     const reward = won ? levelReward(n) : 0;
     const stars = w.stars;
     this.save.coins += w.coins + reward;
+    const xpGained = levelXp(w.knockouts, w.flushes, won, n);
+    const before = { level: this.save.heroLevel, stage: stageForLevel(this.save.heroLevel).n };
+    this.gainXp(xpGained);
+    const stageNow = stageForLevel(this.save.heroLevel).n;
     if (won) {
       this.save.level = n + 1;
       this.save.maxLevel = Math.max(this.save.maxLevel, n + 1);
@@ -307,13 +343,26 @@ export class Game {
     writeSave(this.save);
     if (won) this.sfx.win();
     else this.sfx.lose();
-    setTimeout(() => {
+    const hero = {
+      xpGained,
+      levelBefore: before.level,
+      level: this.save.heroLevel,
+      xp: this.save.xp,
+      xpNext: xpToNext(this.save.heroLevel),
+    };
+    const showResults = () => {
       this.screens.results(
-        { won, world: w, levelNumber: n, stars, levelReward: reward, totalCoins: this.save.coins },
+        { won, world: w, levelNumber: n, stars, levelReward: reward, totalCoins: this.save.coins, hero },
         () => this.start(),
         () => this.showShop(() => this.showMenu()),
       );
       if (won) setTimeout(() => this.sfx.stars(stars), 300);
+    };
+    setTimeout(() => {
+      if (stageNow > before.stage) {
+        this.sfx.fanfare();
+        this.screens.evolution(stageNow, skillsOpenedAt(stageNow), showResults);
+      } else showResults();
     }, 700);
   }
 }

@@ -32,6 +32,8 @@ export interface Fighter {
   kind: FighterKind;
   name: string;
   giant: boolean;
+  /** Player's evolution stage (ТЗ 3.1); 0 for enemies. */
+  stage: number;
   /** Visual scale (giants are bigger). */
   scale: number;
   x: number;
@@ -81,6 +83,24 @@ export interface Fighter {
   stun: number;
   attackCd: number;
   attackT: number;
+  /** Length of the current attack animation (attackT counts down from it). */
+  attackDur: number;
+  /** Index of the current swing in a combo (player: 0, 1 = jabs, 2 = shove). */
+  combo: number;
+  /** Time left to chain the next swing into the combo. */
+  comboT: number;
+  /** Ability (paper plane) cooldown and throw-animation timer. */
+  abilityCd: number;
+  throwT: number;
+  /** Ability press buffered while stunned (seconds left). */
+  abilityBuf: number;
+  /** Press buffered during the cooldown (seconds left). */
+  attackBuf: number;
+  /** Hit reaction: time left, its full length and the push direction (for the recoil animation). */
+  hurtT: number;
+  hurtDur: number;
+  hurtX: number;
+  hurtZ: number;
   windupT: number;
   dashT: number;
   dashCd: number;
@@ -104,6 +124,7 @@ export function createFighter(kind: FighterKind, name: string, giant = false): F
     kind,
     name,
     giant,
+    stage: 0,
     scale: g ? g.scale : 1,
     x: 0,
     y: 0,
@@ -140,6 +161,17 @@ export function createFighter(kind: FighterKind, name: string, giant = false): F
     stun: 0,
     attackCd: 0,
     attackT: 0,
+    attackDur: BALANCE.slap.duration,
+    combo: 0,
+    comboT: 0,
+    attackBuf: 0,
+    abilityCd: 0,
+    throwT: 0,
+    abilityBuf: 0,
+    hurtT: 0,
+    hurtDur: 1,
+    hurtX: 0,
+    hurtZ: 0,
     windupT: 0,
     dashT: 0,
     dashCd: 0,

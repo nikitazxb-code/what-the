@@ -9,15 +9,37 @@ export interface Peel {
   owner: number;
 }
 
+/** Paper plane in flight (player's ability). */
+export interface Plane {
+  id: number;
+  x: number;
+  y: number;
+  z: number;
+  /** Previous-step position for render interpolation. */
+  px: number;
+  pz: number;
+  /** Unit heading in XZ. */
+  dx: number;
+  dz: number;
+  age: number;
+  owner: number;
+  /** Enemy it homes on, if any. */
+  target: number | null;
+}
+
 export type ArenaEventKind = 'duckRain' | 'soap' | 'autoFlush' | 'brush' | 'dance';
 
 export type GameEvents = {
-  swing: { fighter: Fighter };
+  /** ram: a dash turned into a shove. */
+  swing: { fighter: Fighter; ram?: boolean };
   windup: { fighter: Fighter };
   /** attacker is null for arena hazards (ducks, the brush). */
   hit: { attacker: Fighter | null; target: Fighter; strength: number; crit: boolean };
   panic: { fighter: Fighter };
   dash: { fighter: Fighter };
+  throw: { fighter: Fighter; plane: Plane };
+  /** A plane ran out of air (hit is reported by 'hit'). */
+  planeGone: { plane: Plane; hit: boolean };
   lunge: { fighter: Fighter };
   spring: { fighter: Fighter };
   spawn: { fighter: Fighter };

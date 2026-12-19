@@ -1,6 +1,7 @@
 import { BALANCE } from '../config/balance';
 import type { World } from '../core/World';
 import { t } from '../i18n';
+import { stageHas } from '../entities/player/stages';
 
 export class Hud {
   private wave: HTMLElement;
@@ -9,6 +10,8 @@ export class Hud {
   private lives: HTMLElement;
   private wet: HTMLElement;
   private combo: HTMLElement;
+  private ability: HTMLElement;
+  private abilityCd = -1;
   private last = '';
   /** Coins already in the bank before this level. */
   bank = 0;
@@ -23,13 +26,15 @@ export class Hud {
       <div class="hud-bottom">
         <div class="hud-wet"><div class="wet-val">0%</div><div class="wet-label">${t('hud.wetness')}</div><div class="hud-lives"></div></div>
       </div>
-      <div class="hud-combo"></div>`;
+      <div class="hud-combo"></div>
+      <div class="hud-ability">${t('btn.ability')}<span class="key">L</span></div>`;
     this.wave = root.querySelector('.hud-wave')!;
     this.enemies = root.querySelector('.hud-enemies')!;
     this.coins = root.querySelector('.coin-val')!;
     this.lives = root.querySelector('.hud-lives')!;
     this.wet = root.querySelector('.wet-val')!;
     this.combo = root.querySelector('.hud-combo')!;
+    this.ability = root.querySelector('.hud-ability')!;
     root.querySelector('.pause-btn')!.addEventListener('click', onPause);
   }
 
@@ -46,6 +51,19 @@ export class Hud {
   }
 
   update(w: World): void {
+    const hasPlane = stageHas(w.player.stage, 'plane');
+    this.ability.style.display = hasPlane ? '' : 'none';
+    // Ability cooldown shade, shared with the touch button through a CSS variable on #app.
+    const cd = Math.round((w.player.abilityCd / (BALANCE.plane.cooldown * w.player.cdMul)) * 60) / 60;
+    if (cd !== this.abilityCd) {
+      if (cd === 0 && this.abilityCd > 0) {
+        this.ability.classList.remove('ready');
+        void this.ability.offsetWidth;
+        this.ability.classList.add('ready');
+      }
+      this.abilityCd = cd;
+      this.root.parentElement?.style.setProperty('--ability-cd', String(cd));
+    }
     const pct = Math.round(w.player.wetness);
     const comboOn = w.combo > 1 && w.time - w.lastFlushTime < BALANCE.reward.comboWindow;
     const key = `${w.level.id}|${w.waveIndex}|${w.enemiesLeft}|${w.coins}|${w.lives}|${pct}|${comboOn ? w.combo : 0}`;

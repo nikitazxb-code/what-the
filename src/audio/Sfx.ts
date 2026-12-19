@@ -72,6 +72,21 @@ export class Sfx {
     this.noise(0.09, 'bandpass', 2400, 900, 1.0, 1.3);
     this.tone('sine', 200, 60, 0.09, 0.5);
   }
+  /** Tearing a sheet off, then the plane whistling away. */
+  paperThrow(): void {
+    this.noise(0.08, 'highpass', 3000, 5000, 0.5, 2);
+    this.tone('sine', 900, 1800, 0.25, 0.12, 0.05);
+  }
+  /** Plane crumpling against something. */
+  crumple(): void {
+    this.noise(0.12, 'bandpass', 4000, 1500, 0.4, 3);
+  }
+  /** Two-handed shove landing: a fat "whump" under the slap. */
+  shove(): void {
+    this.tone('sine', 140, 40, 0.22, 0.8);
+    this.noise(0.16, 'lowpass', 1800, 300, 0.7);
+    this.tone('triangle', 520, 180, 0.12, 0.25, 0.02);
+  }
   swing(): void {
     this.noise(0.12, 'highpass', 900, 3500, 0.18);
   }
@@ -109,6 +124,11 @@ export class Sfx {
   }
   plop(): void {
     this.tone('sine', 520, 170, 0.1, 0.3);
+  }
+  /** Evolution: rising arpeggio and a held chord. */
+  fanfare(): void {
+    [392, 523, 659, 784].forEach((f, i) => this.tone('square', f, f, 0.14, 0.12, i * 0.1));
+    for (const f of [523, 659, 784, 1046]) this.tone('triangle', f, f, 0.9, 0.12, 0.45);
   }
   win(): void {
     [523, 659, 784, 1046, 784, 1046].forEach((f, i) => this.tone('square', f, f, 0.15, 0.12, i * 0.11));

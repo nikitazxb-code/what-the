@@ -1,7 +1,7 @@
 {
   "title": "WHAT THE?",
   "subtitle": "You are a scrap of toilet paper. All sorts of stuff is climbing the rim! Knock everyone off! Into the bowl = FLUSH and double reward.",
-  "controls.pc": "WASD — move · J / LMB — slap · K / Shift / RMB — dash",
+  "controls.pc": "WASD — move · J / LMB — punch (hold to chain, 3rd is a shove) · K / Shift — dash · L / RMB — paper plane",
   "controls.touch": "Stick on the left · buttons on the right",
   "play": "PLAY",
   "again": "AGAIN",
@@ -14,6 +14,8 @@
   "hud.combo": "COMBO x{n}",
   "btn.attack": "SLAP",
   "btn.dash": "DASH",
+  "btn.ability": "✈",
+  "fx.plane": "WHOOSH!",
   "fx.slap": [
     "SLAP!",
     "WHAM!",
@@ -96,6 +98,7 @@
     "Nervous"
   ],
   "fx.crit": "CRIT!",
+  "fx.ram": "RAM!",
   "fx.panic": [
     "AAAA, I'M ON FIRE!",
     "FIRE!",
@@ -143,5 +146,26 @@
   "event.soap": "SOAPY RIM!",
   "event.autoFlush": "AUTO-FLUSH! HOLD ON!",
   "event.brush": "GIANT TOILET BRUSH!",
-  "event.dance": "DISCO! THEY'RE DANCING — HIT THEM!"
+  "event.dance": "DISCO! THEY'RE DANCING — HIT THEM!",
+  "hero.level": "Hero lvl {n}",
+  "hero.xp": "XP",
+  "hero.levelUp": "HERO LEVEL {n}!",
+  "hero.nextStage": "Next evolution at lvl {n}",
+  "evo.title": "YOU EVOLVED INTO…",
+  "evo.unlocks": "Unlocked:",
+  "evo.ok": "AWESOME!",
+  "skill.dash": "Dash — K / Shift",
+  "skill.shove": "Shove: 3rd hit of a chain, and “Ram” after a dash",
+  "skill.plane": "Paper plane — L / RMB",
+  "stage.1": "Tiny Scrap",
+  "stage.2": "Shred",
+  "stage.3": "Sheet",
+  "stage.4": "Two Sheets",
+  "stage.5": "Three Perforated Sheets",
+  "stage.6": "Ribbon",
+  "stage.7": "Triple-Ply Premium Ribbon",
+  "stage.8": "Half Roll",
+  "stage.9": "Roll",
+  "stage.10": "Family Mega Roll",
+  "stage.11": "Roll Emperor"
 }

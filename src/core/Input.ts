@@ -6,13 +6,18 @@ export interface FrameInput {
   y: number;
   attack: boolean;
   dash: boolean;
+  ability: boolean;
 }
 
 /** Keyboard + mouse + touch (floating stick on the left, buttons on the right). */
 export class Input {
   private keys = new Set<string>();
   private attackPressed = false;
+  /** Holding an attack key / button keeps swinging as soon as the cooldown allows. */
+  private mouseHeld = false;
+  private touchHeld = false;
   private dashPressed = false;
+  private abilityPressed = false;
   private joy = { x: 0, y: 0 };
   private joyPointer: number | null = null;
   private joyOrigin = { x: 0, y: 0 };
@@ -26,12 +31,19 @@ export class Input {
       this.keys.add(e.code);
       if (e.code === 'KeyJ') this.attackPressed = true;
       if (e.code === 'KeyK' || e.code === 'ShiftLeft' || e.code === 'ShiftRight') this.dashPressed = true;
+      if (e.code === 'KeyL') this.abilityPressed = true;
     });
     window.addEventListener('keyup', (e) => this.keys.delete(e.code));
-    window.addEventListener('blur', () => this.keys.clear());
+    window.addEventListener('blur', () => {
+      this.keys.clear();
+      this.mouseHeld = this.touchHeld = false;
+    });
+    window.addEventListener('mouseup', (e) => {
+      if (e.button === 0) this.mouseHeld = false;
+    });
     canvas.addEventListener('mousedown', (e) => {
-      if (e.button === 0) this.attackPressed = true;
-      if (e.button === 2) this.dashPressed = true;
+      if (e.button === 0) this.attackPressed = this.mouseHeld = true;
+      if (e.button === 2) this.abilityPressed = true;
     });
     canvas.addEventListener('contextmenu', (e) => e.preventDefault());
 
@@ -40,11 +52,12 @@ export class Input {
       <div class="joy-zone"></div>
       <div class="joy-base"><div class="joy-knob"></div></div>
       <button class="tbtn tbtn-dash">${t('btn.dash')}</button>
+      <button class="tbtn tbtn-ability">${t('btn.ability')}</button>
       <button class="tbtn tbtn-attack">${t('btn.attack')}</button>`;
     this.base = touchRoot.querySelector('.joy-base')!;
     this.knob = touchRoot.querySelector('.joy-knob')!;
     const zone = touchRoot.querySelector<HTMLDivElement>('.joy-zone')!;
-    const press = (sel: string, fn: () => void) => {
+    const press = (sel: string, fn: () => void, release?: () => void) => {
       const b = touchRoot.querySelector<HTMLButtonElement>(sel)!;
       b.addEventListener('pointerdown', (e) => {
         e.preventDefault();
@@ -52,12 +65,21 @@ export class Input {
         navigator.vibrate?.(12);
         fn();
       });
-      const up = () => b.classList.remove('down');
+      const up = () => {
+        b.classList.remove('down');
+        release?.();
+      };
       b.addEventListener('pointerup', up);
       b.addEventListener('pointerleave', up);
+      b.addEventListener('pointercancel', up);
     };
-    press('.tbtn-attack', () => (this.attackPressed = true));
+    press(
+      '.tbtn-attack',
+      () => (this.attackPressed = this.touchHeld = true),
+      () => (this.touchHeld = false),
+    );
     press('.tbtn-dash', () => (this.dashPressed = true));
+    press('.tbtn-ability', () => (this.abilityPressed = true));
 
     zone.addEventListener('pointerdown', (e) => {
       if (this.joyPointer !== null) return;
@@ -85,9 +107,16 @@ export class Input {
     window.addEventListener('touchstart', () => this.setTouchVisible(true), { once: true, passive: true });
   }
 
+  /** Hide buttons for skills the hero's stage hasn't opened yet. */
+  setSkills(dash: boolean, ability: boolean): void {
+    this.touchUi.querySelector<HTMLElement>('.tbtn-dash')!.style.display = dash ? '' : 'none';
+    this.touchUi.querySelector<HTMLElement>('.tbtn-ability')!.style.display = ability ? '' : 'none';
+  }
+
   setEnabled(on: boolean): void {
     this.touchUi.style.visibility = on ? 'visible' : 'hidden';
     if (!on) {
+      this.mouseHeld = this.touchHeld = false;
       this.joy = { x: 0, y: 0 };
       this.joyPointer = null;
       this.base.style.display = 'none';
@@ -121,9 +150,11 @@ export class Input {
       x = this.joy.x;
       y = this.joy.y;
     }
-    const out = { x, y, attack: this.attackPressed, dash: this.dashPressed };
+    const held = this.mouseHeld || this.touchHeld || k.has('KeyJ');
+    const out = { x, y, attack: this.attackPressed || held, dash: this.dashPressed, ability: this.abilityPressed };
     this.attackPressed = false;
     this.dashPressed = false;
+    this.abilityPressed = false;
     return out;
   }
 }

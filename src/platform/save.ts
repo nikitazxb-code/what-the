@@ -5,7 +5,7 @@ import { STAT_IDS, defaultStatLevels, type StatLevels } from '../progression/sta
  * plug in here later (see CLAUDE.md). Never break old saves: add migrations.
  */
 export interface SaveData {
-  saveVersion: 1;
+  saveVersion: 2;
   coins: number;
   /** Level the player plays next. */
   level: number;
@@ -14,12 +14,15 @@ export interface SaveData {
   stats: StatLevels;
   /** Best stars per level number. */
   stars: Record<string, number>;
+  /** Hero level (drives the paper's evolution stage) and XP toward the next one. Added in v2. */
+  heroLevel: number;
+  xp: number;
 }
 
 const KEY = 'roll-of-fury-save';
 
 export function newSave(): SaveData {
-  return { saveVersion: 1, coins: 0, level: 1, maxLevel: 1, stats: defaultStatLevels(), stars: {} };
+  return { saveVersion: 2, coins: 0, level: 1, maxLevel: 1, stats: defaultStatLevels(), stars: {}, heroLevel: 1, xp: 0 };
 }
 
 export function migrate(raw: unknown): SaveData {
@@ -34,7 +37,10 @@ export function migrate(raw: unknown): SaveData {
     for (const [k, v] of Object.entries(r.stars)) stars[k] = Math.min(3, num(v, 0));
   }
   const level = num(r.level, 1, 1);
-  return { saveVersion: 1, coins: num(r.coins, 0), level, maxLevel: Math.max(level, num(r.maxLevel, 1, 1)), stats, stars };
+  const maxLevel = Math.max(level, num(r.maxLevel, 1, 1));
+  // v1 -> v2: no hero level yet; start it at the highest level reached so old progress isn't set back.
+  const heroLevel = (r.saveVersion as number) === 1 || r.heroLevel === undefined ? maxLevel : num(r.heroLevel, 1, 1);
+  return { saveVersion: 2, coins: num(r.coins, 0), level, maxLevel, stats, stars, heroLevel, xp: num(r.xp, 0) };
 }
 
 export function loadSave(): SaveData {

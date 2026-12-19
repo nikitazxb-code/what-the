@@ -282,3 +282,76 @@ describe('progression', () => {
     expect(world.stars).toBe(2);
   });
 });
+
+describe('player punches', () => {
+  it('swings with no one around and chains jab, jab, shove', () => {
+    const { world } = makeWorld();
+    const p = world.player;
+    const combos: number[] = [];
+    for (let i = 0; i < 60; i++) {
+      const before = p.attackT;
+      world.step(STEP, { mx: 0, mz: 0, attack: true, dash: false });
+      if (p.attackT > before) combos.push(p.combo);
+    }
+    expect(combos.slice(0, 4)).toEqual([0, 1, 2, 0]);
+  });
+
+  it('punching toward the edge never steps over the lip', () => {
+    const { world } = makeWorld();
+    const p = world.player;
+    for (let i = 0; i < 300; i++) world.step(STEP, { mx: 1, mz: 0, attack: true, dash: false });
+    expect(world.lives).toBe(3);
+    expect(p.state).toBe('active');
+  });
+
+  it('a press during the cooldown is buffered and fires when it ends', () => {
+    const { world } = makeWorld();
+    const p = world.player;
+    world.step(STEP, { mx: 0, mz: 0, attack: true, dash: false });
+    expect(p.combo).toBe(0);
+    for (let i = 0; i < 6; i++) world.step(STEP, { mx: 0, mz: 0, attack: false, dash: false });
+    expect(p.attackCd).toBeGreaterThan(0);
+    world.step(STEP, { mx: 0, mz: 0, attack: true, dash: false });
+    for (let i = 0; i < 20; i++) world.step(STEP, { mx: 0, mz: 0, attack: false, dash: false });
+    expect(p.combo).toBe(1);
+  });
+
+  it('attacking right after a dash is a ram: straight to the shove', () => {
+    const { world } = makeWorld();
+    const p = world.player;
+    world.step(STEP, { mx: 0, mz: 0, attack: false, dash: true });
+    world.step(STEP, { mx: 0, mz: 0, attack: false, dash: false });
+    world.step(STEP, { mx: 0, mz: 0, attack: true, dash: false });
+    expect(p.combo).toBe(2);
+  });
+});
+
+describe('paper plane', () => {
+  it('flies forward, hits the enemy in front and goes on cooldown', () => {
+    const { world } = makeWorld();
+    const p = world.player;
+    const e = world.spawnEnemy('banana', { instant: true });
+    const fx = Math.cos(p.facing);
+    const fz = Math.sin(p.facing);
+    e.x = e.px = p.x + fx * 3;
+    e.z = e.pz = p.z + fz * 3;
+    e.state = 'active';
+    world.step(STEP, { mx: 0, mz: 0, attack: false, dash: false, ability: true });
+    expect(world.planes.length).toBe(1);
+    expect(p.abilityCd).toBeGreaterThan(0);
+    // A second press during the cooldown does nothing.
+    world.step(STEP, { mx: 0, mz: 0, attack: false, dash: false, ability: true });
+    expect(world.planes.length).toBe(1);
+    for (let i = 0; i < 30; i++) world.step(STEP, NO_INPUT);
+    expect(e.wetness).toBeGreaterThan(0);
+    expect(world.planes.length).toBe(0);
+  });
+
+  it('disappears after its flight time when it hits nothing', () => {
+    const { world } = makeWorld();
+    for (const e of world.enemies()) e.state = 'spawning';
+    world.step(STEP, { mx: 0, mz: 0, attack: false, dash: false, ability: true });
+    for (let i = 0; i < 90; i++) world.step(STEP, NO_INPUT);
+    expect(world.planes.length).toBe(0);
+  });
+});

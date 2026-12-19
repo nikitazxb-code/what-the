@@ -59,77 +59,159 @@ function shoe(color: number): THREE.Mesh {
   return s;
 }
 
-/** The hero: a torn scrap of toilet paper with big eyes and tiny legs. */
-export function buildPaperScrap(): CharParts {
+export type PaperModel = 'scrap' | 'piece' | 'sheet' | 'twoSheets' | 'threeSheets';
+
+const PAPER_DEPTH = 0.16;
+const PAPER_FRONT = PAPER_DEPTH / 2 + 0.02;
+
+/** Zig-zag edge from (x0, y) to (x1, y): the torn side of a sheet. */
+function tornEdge(shape: THREE.Shape, x0: number, x1: number, y: number, dir: 1 | -1, seed: number): void {
+  const teeth = 8;
+  for (let i = 1; i < teeth; i++) {
+    const x = x0 + ((x1 - x0) * i) / teeth;
+    const k = (i + seed) % 3;
+    shape.lineTo(x, y + dir * ((i % 2 ? -0.07 : 0.02) + (k === 0 ? -0.03 : 0)));
+  }
+  shape.lineTo(x1, y);
+}
+
+/** One thick sheet, centred on its own origin, with perforation dots on the straight (non-torn) edges. */
+function paperSheet(mat: THREE.Material, w: number, h: number, tornTop: boolean, tornBottom: boolean, seed = 0): THREE.Group {
+  const shape = new THREE.Shape();
+  shape.moveTo(-w / 2, -h / 2);
+  if (tornBottom) tornEdge(shape, -w / 2, w / 2, -h / 2, -1, seed + 1);
+  else shape.lineTo(w / 2, -h / 2);
+  shape.lineTo(w / 2, h / 2);
+  if (tornTop) tornEdge(shape, w / 2, -w / 2, h / 2, 1, seed);
+  else shape.lineTo(-w / 2, h / 2);
+  shape.lineTo(-w / 2, -h / 2);
+  const geo = new THREE.ExtrudeGeometry(shape, { depth: PAPER_DEPTH, bevelEnabled: true, bevelThickness: 0.015, bevelSize: 0.015, bevelSegments: 1 });
+  geo.translate(0, 0, -PAPER_DEPTH / 2);
+  const g = new THREE.Group();
+  g.add(outlinedScaled(geo, mat, [1 + 0.04 / w, 1 + 0.04 / h, 1.3]));
+  // Perforation dots along straight edges, front and back.
+  const dotMat = new THREE.MeshBasicMaterial({ color: 0xc8c0ac });
+  const n = Math.max(3, Math.round(w / 0.09));
+  for (const [on, y] of [
+    [!tornBottom, -h / 2 + 0.06],
+    [!tornTop, h / 2 - 0.06],
+  ] as const) {
+    if (!on) continue;
+    for (let i = 0; i < n; i++) {
+      for (const z of [PAPER_FRONT, -PAPER_FRONT]) {
+        const d = new THREE.Mesh(new THREE.BoxGeometry(0.045, 0.014, 0.01), dotMat);
+        d.position.set(-w / 2 + (w * (i + 0.5)) / n, y, z);
+        g.add(d);
+      }
+    }
+  }
+  // Embossed quilting dots.
+  const embossMat = new THREE.MeshBasicMaterial({ color: 0xeae4d4 });
+  for (const [x, y] of [
+    [-0.32, -0.2],
+    [0.32, -0.2],
+    [0, -0.3],
+    [-0.35, 0.28],
+    [0.35, 0.28],
+  ]) {
+    const d = new THREE.Mesh(new THREE.CircleGeometry(0.025, 8), embossMat);
+    d.position.set(x * w, y * h, PAPER_FRONT - 0.003);
+    g.add(d);
+  }
+  return g;
+}
+
+function paperFace(parent: THREE.Object3D, y: number, size = 1): void {
+  const z = PAPER_FRONT;
+  parent.add(eye(-0.11 * size, y + 0.06 * size, z + 0.01, 0.095 * size));
+  parent.add(eye(0.11 * size, y + 0.06 * size, z + 0.01, 0.095 * size));
+  parent.add(mouth(y - 0.08 * size, z, true, 0.06 * size));
+  const cheekMat = new THREE.MeshBasicMaterial({ color: 0xff9db0 });
+  for (const x of [-0.19, 0.19]) {
+    const c = new THREE.Mesh(new THREE.CircleGeometry(0.035 * size, 10), cheekMat);
+    c.position.set(x * size, y - 0.06 * size, z - 0.003);
+    parent.add(c);
+  }
+}
+
+/**
+ * The hero at an evolution stage (ТЗ 3.1): from a torn scrap to a strip of three perforated sheets.
+ * Big eyes, tiny legs, white gloves.
+ */
+export function buildPaperHero(model: PaperModel = 'piece'): CharParts {
   const group = new THREE.Group();
   const body = new THREE.Group();
   const legH = 0.2;
-  const w = 0.56;
-  const h = 0.66;
-
-  const shape = new THREE.Shape();
-  shape.moveTo(-w / 2, 0);
-  shape.lineTo(w / 2, 0);
-  shape.lineTo(w / 2, h);
-  const teeth = 8;
-  for (let i = 1; i <= teeth; i++) {
-    const x = w / 2 - (w * i) / teeth;
-    const y = h + (i % 2 ? -0.07 : 0.02) + (i % 3 === 0 ? -0.03 : 0);
-    shape.lineTo(x, y);
-  }
-  shape.lineTo(-w / 2, 0);
-  const geo = new THREE.ExtrudeGeometry(shape, {
-    depth: 0.06,
-    bevelEnabled: true,
-    bevelThickness: 0.015,
-    bevelSize: 0.015,
-    bevelSegments: 1,
-  });
-  geo.center();
   const paperMat = toon(0xfbf8ef);
-  const sheet = outlinedScaled(geo, paperMat, [1.07, 1.06, 1.9]);
-  body.add(sheet);
-
-  // Perforation line
-  const dotMat = new THREE.MeshBasicMaterial({ color: 0xc8c0ac });
-  for (let i = 0; i < 6; i++) {
-    const d = new THREE.Mesh(new THREE.BoxGeometry(0.045, 0.014, 0.01), dotMat);
-    d.position.set(-w / 2 + 0.07 + i * 0.085, -h / 2 + 0.07, 0.05);
-    body.add(d);
-  }
-  // Embossed quilting dots
-  const embossMat = new THREE.MeshBasicMaterial({ color: 0xeae4d4 });
-  for (const [x, y] of [
-    [-0.18, -0.12],
-    [0.18, -0.12],
-    [0, -0.18],
-    [-0.2, 0.2],
-    [0.2, 0.2],
-  ]) {
-    const d = new THREE.Mesh(new THREE.CircleGeometry(0.025, 8), embossMat);
-    d.position.set(x, y, 0.047);
-    body.add(d);
-  }
-
-  body.add(eye(-0.11, 0.06, 0.06, 0.095));
-  body.add(eye(0.11, 0.06, 0.06, 0.095));
-  body.add(mouth(-0.08, 0.05, true, 0.06));
-  const cheekMat = new THREE.MeshBasicMaterial({ color: 0xff9db0 });
-  for (const x of [-0.19, 0.19]) {
-    const c = new THREE.Mesh(new THREE.CircleGeometry(0.035, 10), cheekMat);
-    c.position.set(x, -0.06, 0.047);
-    body.add(c);
+  let w: number;
+  let h: number;
+  switch (model) {
+    case 'scrap': {
+      // A small corner torn off on two sides.
+      w = 0.46;
+      h = 0.48;
+      const s = paperSheet(paperMat, w, h, true, false, 2);
+      s.rotation.z = 0.06;
+      body.add(s);
+      paperFace(body, 0, 0.9);
+      break;
+    }
+    case 'piece':
+      w = 0.56;
+      h = 0.66;
+      body.add(paperSheet(paperMat, w, h, true, false));
+      paperFace(body, 0);
+      break;
+    case 'sheet':
+      // A whole neat sheet: perforation top and bottom.
+      w = 0.62;
+      h = 0.8;
+      body.add(paperSheet(paperMat, w, h, false, false));
+      paperFace(body, 0.04, 1.05);
+      break;
+    case 'twoSheets': {
+      // Two sheets side by side, still attached, each with its own face, bent into a slight V.
+      const sw = 0.46;
+      w = sw * 2;
+      h = 0.74;
+      for (const side of [-1, 1]) {
+        const half = new THREE.Group();
+        half.add(paperSheet(paperMat, sw, h, side < 0, side > 0, side > 0 ? 1 : 0));
+        paperFace(half, 0.02, 0.85);
+        half.position.x = side * sw * 0.5;
+        half.rotation.y = -side * 0.18;
+        half.position.z = 0.02;
+        body.add(half);
+      }
+      break;
+    }
+    case 'threeSheets': {
+      // A strip of three, perforated between them; the face lives on the top one.
+      w = 0.58;
+      const sh = 0.42;
+      h = sh * 3;
+      for (let i = 0; i < 3; i++) {
+        const s = paperSheet(paperMat, w, sh, i === 2, false, i);
+        s.position.y = (i - 1) * sh;
+        s.rotation.z = (i - 1) * 0.03;
+        body.add(s);
+      }
+      paperFace(body, sh, 1);
+      break;
+    }
   }
 
   const bodyY = legH + h / 2;
   body.position.y = bodyY;
   group.add(body);
 
+  // Arms come out of the sides at "chest" height (for tall strips: the top sheet).
+  const armY = model === 'threeSheets' ? bodyY + h * 0.2 : bodyY - 0.02;
   const armL = limb(0.24, glove());
-  armL.position.set(-w / 2 - 0.01, bodyY - 0.02, 0);
+  armL.position.set(-w / 2 - 0.01, armY, 0);
   armL.rotation.z = -0.35;
   const armR = limb(0.24, glove());
-  armR.position.set(w / 2 + 0.01, bodyY - 0.02, 0);
+  armR.position.set(w / 2 + 0.01, armY, 0);
   armR.rotation.z = 0.35;
   group.add(armL, armR);
 
@@ -139,7 +221,7 @@ export function buildPaperScrap(): CharParts {
   legR.position.set(0.11, legH, 0);
   group.add(legL, legR);
 
-  return { group, body, armL, armR, legL, legR, flashMats: [paperMat], bodyY, labelY: 1.25 };
+  return { group, body, armL, armR, legL, legR, flashMats: [paperMat], bodyY, labelY: bodyY + h / 2 + 0.25 };
 }
 
 /** Taper a tube's rings so it gets thin at both ends. */
@@ -229,6 +311,30 @@ export function buildBanana(): CharParts {
   group.add(legL, legR);
 
   return { group, body, armL, armR, legL, legR, flashMats: [yellow], bodyY, labelY: 1.6 };
+}
+
+/** Folded paper plane, nose along +z. Shared geometry: build as many as you like. */
+let planeGeo: THREE.BufferGeometry | null = null;
+let planeEdges: THREE.EdgesGeometry | null = null;
+const planeMat = toon(0xfbf8ef);
+planeMat.side = THREE.DoubleSide;
+const planeLineMat = new THREE.LineBasicMaterial({ color: 0x1d1424 });
+export function buildPaperPlane(): THREE.Group {
+  if (!planeGeo) {
+    const nose = [0, 0, 0.36];
+    const tail = [0, 0, -0.24];
+    const wl = [-0.3, 0.05, -0.26];
+    const wr = [0.3, 0.05, -0.26];
+    const keel = [0, -0.09, -0.2];
+    planeGeo = new THREE.BufferGeometry();
+    planeGeo.setAttribute('position', new THREE.Float32BufferAttribute([...nose, ...tail, ...wl, ...nose, ...wr, ...tail, ...nose, ...tail, ...keel], 3));
+    planeGeo.computeVertexNormals();
+    planeEdges = new THREE.EdgesGeometry(planeGeo);
+  }
+  const g = new THREE.Group();
+  g.add(new THREE.Mesh(planeGeo, planeMat));
+  g.add(new THREE.LineSegments(planeEdges!, planeLineMat));
+  return g;
 }
 
 export function buildPeel(): THREE.Group {

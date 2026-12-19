@@ -116,7 +116,7 @@ function release(w: World, f: Fighter, def: EnemyDef): void {
     w.bus.emit('lunge', { fighter: f });
     return;
   }
-  f.attackT = BALANCE.slap.duration;
+  f.attackT = f.attackDur = BALANCE.slap.duration;
   w.bus.emit('swing', { fighter: f });
   if (p.state === 'active' && inArc(f, p, def.attackRange * f.scale + 0.15, 110)) {
     w.hit(f, p, def.dmg, def.baseKb, dirTo(f, p));

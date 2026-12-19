@@ -6,8 +6,9 @@ import { createFighter, setState, type EnemyKind, type Fighter } from '../entiti
 import { updateEnemy } from '../entities/enemies/chaser';
 import { levelScale, type LevelDef, type SpawnDef } from '../levels/levels';
 import type { PlayerStats } from '../progression/stats';
+import { STAGES, stageBody, stageHas } from '../entities/player/stages';
 import type { EventBus } from './EventBus';
-import type { ArenaEventKind, GameEvents, Peel } from './events';
+import type { ArenaEventKind, GameEvents, Peel, Plane } from './events';
 
 export interface SimInput {
   /** Desired move direction in world XZ, length 0..1. */
@@ -15,6 +16,8 @@ export interface SimInput {
   mz: number;
   attack: boolean;
   dash: boolean;
+  /** Use the ability (paper plane). */
+  ability?: boolean;
   /**
    * Rim-normal angle the direction was built from (rim-relative controls). The sim turns the direction by
    * how far the player's rim normal has turned since, so a held key keeps following the rim.
@@ -53,6 +56,8 @@ export interface WorldOptions {
   rng?: () => number;
   nameFor?: (kind: EnemyKind, giant: boolean) => string;
   player?: PlayerStats;
+  /** Hero evolution stage (1..STAGES.length). Omitted: the last stage, everything unlocked (tests, sandbox). */
+  stage?: number;
   /** Turn off random arena events (tests). */
   noEvents?: boolean;
 }
@@ -66,6 +71,8 @@ const PT = { x: 0, z: 0 };
 export class World {
   fighters: Fighter[] = [];
   peels: Peel[] = [];
+  planes: Plane[] = [];
+  private nextPlaneId = 1;
   ducks: Duck[] = [];
   event: ArenaEvent | null = null;
   brush: Brush | null = null;
@@ -110,6 +117,12 @@ export class World {
       const s = opts.player;
       Object.assign(this.player, { power: s.power, speed: s.speed, cdMul: s.cdMul, dmgTaken: s.dmgTaken, softness: s.softness, crit: s.crit, reach: s.reach });
     }
+    const stage = opts.stage ?? STAGES.length;
+    const body = stageBody(stage);
+    this.player.stage = stage;
+    this.player.scale = body.scale;
+    this.player.radius *= body.scale;
+    this.player.mass *= body.mass;
     // Start at the front of the oval, facing along the rim.
     const start = ringPoint(0);
     this.player.x = this.player.px = start.x;
@@ -156,6 +169,7 @@ export class World {
     for (const f of this.fighters) this.integrate(f, dt);
     this.resolveCollisions();
     this.updatePeels(dt);
+    this.updatePlanes(dt);
     this.updateEvents(dt);
     this.updateDucks(dt);
     this.updateWaves(dt);
@@ -177,6 +191,9 @@ export class World {
     target.stun = BALANCE.physics.kbStun + kb * 0.02;
     target.windupT = 0;
     target.hitFlash = 0.15;
+    target.hurtT = target.hurtDur = Math.max(0.25, target.stun);
+    target.hurtX = dir.x;
+    target.hurtZ = dir.z;
     target.lastHitBy = attacker ? attacker.id : null;
     this.bus.emit('hit', { attacker, target, strength: kb, crit });
   }
@@ -287,25 +304,50 @@ export class World {
     }
 
     const S = BALANCE.slap;
-    if (canAct && input.attack && p.attackCd <= 0) {
-      this.aimAssist(p, S.range + p.reach + 0.8);
-      p.attackCd = S.cooldown * p.cdMul;
-      p.attackT = S.duration;
-      this.bus.emit('swing', { fighter: p });
+    const P = BALANCE.punch;
+    if (input.attack) p.attackBuf = P.buffer;
+    if (canAct && p.attackBuf > 0 && p.attackCd <= 0) {
+      p.attackBuf = 0;
+      // Swings always happen, target or not: jab, jab, shove.
+      const D0 = BALANCE.dash;
+      // Before the shove opens (early stages) the combo is just alternating jabs.
+      const canShove = stageHas(p.stage, 'shove');
+      const len = canShove ? P.comboLen : P.comboLen - 1;
+      const ram = canShove && (p.dashT > 0 || p.dashCd > D0.cooldown * p.cdMul - P.ramWindow);
+      p.combo = ram ? P.comboLen - 1 : p.comboT > 0 ? (p.combo + 1) % len : 0;
+      const shove = p.combo === P.comboLen - 1;
+      const range = P.range + p.reach + (shove ? P.shove.range : 0);
+      this.aimAssist(p, P.assistReach + p.reach);
+      const dur = shove ? P.shove.duration : S.duration;
+      p.attackCd = (shove ? P.shove.cooldown : S.cooldown) * p.cdMul;
+      p.attackT = p.attackDur = dur;
+      p.comboT = dur + P.comboWindow;
       const fx = Math.cos(p.facing);
       const fz = Math.sin(p.facing);
+      const step = shove ? P.shove.step : P.step;
+      p.vx += fx * step;
+      p.vz += fz * step;
+      this.bus.emit('swing', { fighter: p, ram });
       for (const e of this.enemies()) {
-        if (e.state !== 'active' || !inArc(p, e, S.range + p.reach, S.arcDeg)) continue;
+        if (e.state !== 'active' || !inArc(p, e, range, S.arcDeg)) continue;
         const d = dirTo(p, e);
         const bx = d.x + fx;
         const bz = d.z + fz;
         const bl = Math.hypot(bx, bz) || 1;
-        this.hit(p, e, S.dmg, S.baseKb, { x: bx / bl, z: bz / bl });
+        const dmg = shove ? S.dmg * P.shove.dmgMul : S.dmg;
+        const kb = shove ? S.baseKb * P.shove.kbMul : S.baseKb;
+        this.hit(p, e, dmg, kb, { x: bx / bl, z: bz / bl });
       }
     }
 
+    if (input.ability) p.abilityBuf = P.buffer;
+    if (canAct && p.abilityBuf > 0 && p.abilityCd <= 0 && stageHas(p.stage, 'plane')) {
+      p.abilityBuf = 0;
+      this.throwPlane(p);
+    }
+
     const D = BALANCE.dash;
-    if (canAct && input.dash && p.dashCd <= 0) {
+    if (canAct && input.dash && p.dashCd <= 0 && stageHas(p.stage, 'dash')) {
       const dx = len > 0.1 ? ix / Math.max(len, 1e-4) : Math.cos(p.facing);
       const dz = len > 0.1 ? iz / Math.max(len, 1e-4) : Math.sin(p.facing);
       p.facing = Math.atan2(dz, dx);
@@ -334,6 +376,91 @@ export class World {
         this.hit(a, b, dmg, kb, dirTo(a, b));
       }
     }
+  }
+
+  /** Tear off a sheet and launch it along the facing; it locks on the enemy nearest the aim line. */
+  private throwPlane(p: Fighter): void {
+    const PL = BALANCE.plane;
+    p.abilityCd = PL.cooldown * p.cdMul;
+    p.throwT = PL.throwDuration;
+    const target = this.planeTarget(p.x, p.z, p.facing);
+    if (target) p.facing = Math.atan2(target.z - p.z, target.x - p.x);
+    const dx = Math.cos(p.facing);
+    const dz = Math.sin(p.facing);
+    const x = p.x + dx * (p.radius + 0.2);
+    const z = p.z + dz * (p.radius + 0.2);
+    const plane: Plane = {
+      id: this.nextPlaneId++,
+      x,
+      y: p.y + PL.height,
+      z,
+      px: x,
+      pz: z,
+      dx,
+      dz,
+      age: 0,
+      owner: p.id,
+      target: target ? target.id : null,
+    };
+    this.planes.push(plane);
+    this.bus.emit('throw', { fighter: p, plane });
+  }
+
+  private planeTarget(x: number, z: number, heading: number): Fighter | null {
+    const PL = BALANCE.plane;
+    const cone = (PL.assistDeg * Math.PI) / 360;
+    let best: Fighter | null = null;
+    let bestScore = Infinity;
+    for (const e of this.enemies()) {
+      if (e.state !== 'active') continue;
+      const d = Math.hypot(e.x - x, e.z - z);
+      if (d > PL.assistRange) continue;
+      const ang = Math.abs(wrapAngle(Math.atan2(e.z - z, e.x - x) - heading));
+      if (ang > cone) continue;
+      const score = d * (1 + ang * 2);
+      if (score < bestScore) {
+        best = e;
+        bestScore = score;
+      }
+    }
+    return best;
+  }
+
+  private updatePlanes(dt: number): void {
+    if (!this.planes.length) return;
+    const PL = BALANCE.plane;
+    let removed = false;
+    for (const pl of this.planes) {
+      pl.px = pl.x;
+      pl.pz = pl.z;
+      pl.age += dt;
+      // Home in: turn the heading toward the target at a limited rate.
+      const t = pl.target !== null ? this.fighters.find((f) => f.id === pl.target) : undefined;
+      if (t && t.state === 'active') {
+        const want = Math.atan2(t.z - pl.z, t.x - pl.x);
+        const cur = Math.atan2(pl.dz, pl.dx);
+        const turn = Math.max(-PL.turnRate * dt, Math.min(PL.turnRate * dt, wrapAngle(want - cur)));
+        pl.dx = Math.cos(cur + turn);
+        pl.dz = Math.sin(cur + turn);
+      }
+      pl.x += pl.dx * PL.speed * dt;
+      pl.z += pl.dz * PL.speed * dt;
+      let hit = false;
+      for (const e of this.enemies()) {
+        if (e.state !== 'active') continue;
+        if (Math.hypot(e.x - pl.x, e.z - pl.z) > PL.radius + e.radius) continue;
+        const owner = this.fighters.find((f) => f.id === pl.owner) ?? null;
+        this.hit(owner, e, PL.dmg, PL.baseKb, { x: pl.dx, z: pl.dz });
+        hit = true;
+        break;
+      }
+      if (hit || pl.age > PL.life) {
+        pl.age = -1;
+        removed = true;
+        this.bus.emit('planeGone', { plane: pl, hit });
+      }
+    }
+    if (removed) this.planes = this.planes.filter((pl) => pl.age >= 0);
   }
 
   private aimAssist(p: Fighter, reach: number): void {
@@ -898,6 +1025,12 @@ function tickTimers(f: Fighter, dt: number): void {
   f.stun = Math.max(0, f.stun - dt);
   f.attackCd = Math.max(0, f.attackCd - dt);
   f.attackT = Math.max(0, f.attackT - dt);
+  f.comboT = Math.max(0, f.comboT - dt);
+  f.attackBuf = Math.max(0, f.attackBuf - dt);
+  f.abilityCd = Math.max(0, f.abilityCd - dt);
+  f.throwT = Math.max(0, f.throwT - dt);
+  f.abilityBuf = Math.max(0, f.abilityBuf - dt);
+  f.hurtT = Math.max(0, f.hurtT - dt);
   f.dashT = Math.max(0, f.dashT - dt);
   if (f.dashT <= 0) f.ai.lunging = false;
   f.dashCd = Math.max(0, f.dashCd - dt);
