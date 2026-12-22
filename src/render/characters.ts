@@ -642,6 +642,28 @@ export function buildPlug(): CharParts {
  * singing head popping out of the bowl, a single curl of hair and a plunger microphone.
  * body.userData.head / .mouth are animated by the renderer to the beat.
  */
+/** DJ Shkibidon's loudspeaker: a boombox on legs. The cones (body.userData.cones) thump on the beat. */
+export function buildSpeaker(): CharParts {
+  const body = new THREE.Group();
+  const shell = toon(0x6a3fd6);
+  const box = outlinedScaled(new THREE.BoxGeometry(0.8, 1.15, 0.6), shell, [1.07, 1.05, 1.09]);
+  box.position.y = 0.6;
+  body.add(box);
+  const cones: THREE.Object3D[] = [];
+  for (const [y, r] of [[0.38, 0.29], [0.88, 0.18]] as const) {
+    const cone = new THREE.Group();
+    const rim = new THREE.Mesh(new THREE.TorusGeometry(r, 0.045, 8, 22), toon(0xffe14d));
+    const disc = new THREE.Mesh(new THREE.CircleGeometry(r, 22), new THREE.MeshBasicMaterial({ color: BLACK }));
+    const cap = new THREE.Mesh(new THREE.SphereGeometry(r * 0.42, 12, 8), toon(0xff5fd2));
+    cone.add(rim, disc, cap);
+    cone.position.set(0, y, 0.32);
+    cones.push(cone);
+    body.add(cone);
+  }
+  body.userData.cones = cones;
+  return rig(body, { bodyY: 0.16, armY: 0.65, armX: 0.44, armLen: 0.22, legX: 0.2, legH: 0.16, shoe: 0xffe14d, flashMats: [shell], labelY: 1.6 });
+}
+
 export function buildShkibidon(version = 1): CharParts {
   const body = new THREE.Group();
   const porcelain = toon(0xffffff);
@@ -705,6 +727,19 @@ export function buildShkibidon(version = 1): CharParts {
     bridge.position.set(0, 0.58, 0.5);
     head.add(bridge);
     body.userData.lens = lensMat;
+  }
+  if (version >= 3) {
+    // v3 "the DJ": big headphones.
+    const cupMat = toon(0xff5fd2);
+    const band = outlined(new THREE.TorusGeometry(0.56, 0.055, 8, 24, Math.PI), toon(0x2f2a4a), 0.015);
+    band.position.y = 0.45;
+    head.add(band);
+    for (const x of [-0.54, 0.54]) {
+      const cup = outlined(new THREE.CylinderGeometry(0.2, 0.2, 0.15, 18), cupMat, 0.02);
+      cup.rotation.z = Math.PI / 2;
+      cup.position.set(x, 0.42, 0);
+      head.add(cup);
+    }
   }
   body.add(head);
   body.userData.head = head;

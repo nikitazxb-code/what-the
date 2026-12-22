@@ -88,10 +88,19 @@ export type GameEvents = {
   bossFlush: { fighter: Fighter; coins: number };
   /** v2+ laser: charging (aim line) or firing. */
   bossLaser: { fighter: Fighter; firing: boolean };
+  /** v3+: hit the boss while its speakers still protect it. */
+  bossBlocked: { fighter: Fighter };
+  soundWave: { x: number; y: number; z: number };
+  /** left: speakers still standing (0 = the boss is open). */
+  speakerBroken: { fighter: Fighter; left: number };
   spit: { spit: Spit };
   spitLand: { x: number; y: number; z: number };
   /** Player's softness bubble regrew / swallowed a hit. */
   shield: { fighter: Fighter; up: boolean };
+  ultReady: Record<string, never>;
+  ult: { fighter: Fighter };
+  /** "Only flushes" level: an enemy that fell to the floor climbs back. */
+  climbBack: { fighter: Fighter };
   win: Record<string, never>;
   lose: Record<string, never>;
 };

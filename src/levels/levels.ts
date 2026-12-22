@@ -2,6 +2,7 @@ import { BALANCE } from '../config/balance';
 import { BOSS } from '../config/bosses';
 import { ENEMIES } from '../config/enemies';
 import type { EnemyKind } from '../entities/fighter';
+import { levelType, type LevelType } from './levelTypes';
 
 export interface SpawnDef {
   kind: EnemyKind;
@@ -20,6 +21,8 @@ export interface LevelDef {
   waves: WaveDef[];
   /** Flushes needed for the third star. */
   flushGoal: number;
+  /** Special rules; omitted = knock everyone off. */
+  type?: LevelType;
   /** Boss level: which Shkibidon (1 = first met on level 5). */
   boss?: number;
 }
@@ -43,11 +46,13 @@ export function randomKind(rng: () => number): EnemyKind {
   return pick(rng);
 }
 
-function pick(rng: () => number): EnemyKind {
+/** noPlugs: leave out enemies that block flushes (levels where only flushes count). */
+function pick(rng: () => number, noPlugs = false): EnemyKind {
+  const pool = noPlugs ? KINDS.filter((k) => !ENEMIES[k].plugs) : KINDS;
   let total = 0;
-  for (const k of KINDS) total += ENEMIES[k].weight;
+  for (const k of pool) total += ENEMIES[k].weight;
   let r = rng() * total;
-  for (const k of KINDS) {
+  for (const k of pool) {
     r -= ENEMIES[k].weight;
     if (r < 0) return k;
   }
@@ -66,18 +71,23 @@ export function getLevel(n: number, rng?: () => number): LevelDef {
     for (let k = 0; k < Math.min(5, 2 + Math.floor(n / 10)); k++) helpers.push({ kind: pick(r) });
     return { id: n, waves: [{ enemies: helpers, interval: 1.2 }], flushGoal: 1, boss: n / 5 };
   }
+  const type = levelType(n);
+  // King of the Rim has no waves: the world keeps spawning until the time is up.
+  if (type === 'king') return { id: n, type, waves: [], flushGoal: Math.min(20, 4 + n) };
+  const flushOnly = type === 'flushOnly';
   const waveCount = Math.min(6, 3 + Math.floor((n - 1) / 3));
   const waves: WaveDef[] = [];
   for (let i = 0; i < waveCount; i++) {
-    const size = Math.min(12, 4 + Math.floor(n / 2) + i);
+    const full = Math.min(12, 4 + Math.floor(n / 2) + i);
+    const size = flushOnly ? Math.ceil(full * BALANCE.levelTypes.flushOnly.sizeMul) : full;
     const enemies: SpawnDef[] = [];
-    for (let k = 0; k < size; k++) enemies.push({ kind: pick(r) });
+    for (let k = 0; k < size; k++) enemies.push({ kind: pick(r, flushOnly) });
     if (i === waveCount - 1) {
-      if (n % 3 === 0) enemies.push({ kind: pick(r), giant: true });
+      if (n % 3 === 0) enemies.push({ kind: pick(r, flushOnly), giant: true });
     }
     waves.push({ enemies, interval: Math.max(0.15, 0.3 - n * 0.006 - i * 0.015) });
   }
-  return { id: n, waves, flushGoal: Math.min(20, 4 + n) };
+  return { id: n, type, waves, flushGoal: Math.min(20, 4 + n) };
 }
 
 export function levelReward(n: number): number {

@@ -1,6 +1,6 @@
 {
   "title": "WHAT THE?",
-  "controls.pc": "WASD 🏃  J 👊  K 💨  L ✈",
+  "controls.pc": "WASD 🏃  J 👊  K 💨  L ✈  SPACE 🌀",
   "play": "PLAY",
   "again": "AGAIN",
   "resume": "RESUME",
@@ -153,5 +153,23 @@
   "fx.bossHonk": "BEEP-BEEP!",
   "skill.whip": "🎀 WHIP",
   "skill.shield": "🫧 SHIELD",
-  "fx.shield": "POOF!"
+  "fx.shield": "POOF!",
+  "typeIcon.soapDay": "🧼",
+  "typeIcon.king": "👑",
+  "typeIcon.night": "🌙",
+  "typeIcon.flushOnly": "🌀",
+  "btn.ult": "🌀",
+  "hud.timer": "⏱ {n}",
+  "hud.toFlush": "🌀 {n}",
+  "key.space": "SPACE",
+  "type.soapDay": "🧼 SLIPPERY DAY!",
+  "type.king": "👑 KING OF THE RIM!",
+  "type.night": "🌙 NIGHT!",
+  "type.flushOnly": "🌀 FLUSHES ONLY!",
+  "fx.ult": "FLUUUSH!",
+  "fx.climbBack": "I'M BACK!",
+  "fx.blocked": "CLANG!",
+  "fx.bossOpen": "GET HIM!",
+  "boss.name2": "SHKIBIDON IN GLASSES!",
+  "boss.name3": "DJ SHKIBIDON!"
 }

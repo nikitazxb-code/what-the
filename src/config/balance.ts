@@ -62,6 +62,23 @@ export const BALANCE = {
   /** Cockroach: runs away once this wet. */
   flee: { wetness: 35 },
   reward: { knockout: 4, flush: 8, comboWindow: 3, perLevel: 0.05 },
+  /**
+   * Ultimate "Flush" (Space): pulls the tank's handle, the whirlpool drags everyone off the rim into the bowl.
+   * Charge runs 0..1 and starts empty on every level. Enemies it drains pay plain flush coins (no combo multiplier)
+   * and don't charge the next one.
+   */
+  ult: { perFlush: 0.13, perKnockout: 0.05, perBossHit: 0.04, duration: 2, pull: 32, swirl: 9, bossDmg: 30 },
+  /** Special level types (see levels/levelTypes.ts). */
+  levelTypes: {
+    /** King of the Rim: survive this long; enemies keep coming, at most `max` (+perLevel * level) at once. */
+    king: { duration: 45, spawnEvery: 1.1, max: 5, perLevel: 0.2, maxCap: 10, giantChance: 0.07, finaleKb: 15 },
+    /** Slippery Day: milder than the soap event, because it lasts the whole level. */
+    soapDay: { friction: 3.4, accel: 8 },
+    /** Only flushes: smaller waves, because whoever is knocked to the floor comes back (soaked a bit more). */
+    flushOnly: { sizeMul: 0.5, climbWetness: 35 },
+    /** Night: radius (world units) of the hero's light, fully clear and fully dark. Visual only. */
+    night: { clear: 3.6, dark: 6.8 },
+  },
   wet: { wetness: 25, slowDuration: 4, slowFactor: 0.6 },
   respawn: { invuln: 1.5, jumpDuration: 0.55, downTime: 0.3 },
   spawn: {

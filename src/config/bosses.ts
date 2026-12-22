@@ -30,8 +30,26 @@ export const BOSS = {
    * that hits everyone on it — enemies too. Step off the line!
    */
   laser: { fromVersion: 2, windupBeats: 3, fireBeats: 2, length: 16, width: 0.7, dmg: 14, kb: 9 },
-  /** Attack order after each chase: v1 and v2+. */
-  attacks: { v1: ['spit', 'ram'], v2: ['laser', 'spit', 'laser', 'ram'] },
+  /**
+   * v3+ "the DJ": drops loudspeakers on the rim. While any stands, the boss's Stability can't be damaged.
+   * Every `everyBeats` beats each speaker blasts a sound wave around itself; its circle shows warnBeats before.
+   */
+  speakers: {
+    fromVersion: 3,
+    count: 2,
+    hp: 3,
+    /** Where they land: ring-parameter distance from the boss and offset across the walkway. */
+    spread: 0.55,
+    offset: 0.8,
+    everyBeats: 4,
+    warnBeats: 2,
+    radius: 2.7,
+    dmg: 8,
+    kb: 6.5,
+    body: { speed: 0, mass: 60, radius: 0.55, power: 1, softness: 1 },
+  },
+  /** Attack order after each chase, by version (v3 also serves later ones for now). */
+  attacks: { v1: ['spit', 'ram'], v2: ['laser', 'spit', 'laser', 'ram'], v3: ['speakers', 'laser', 'spit', 'ram'] },
   /** Helpers keep jumping in so the fight stays busy. */
   minions: { every: 7, max: 3 },
   /** Coins for the great flush (before level scaling) and level reward multiplier. */

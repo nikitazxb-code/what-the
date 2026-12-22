@@ -1,6 +1,6 @@
 {
   "title": "ЧЁ ЗА?",
-  "controls.pc": "WASD 🏃  J 👊  K 💨  L ✈",
+  "controls.pc": "WASD 🏃  J 👊  K 💨  L ✈  ПРОБЕЛ 🌀",
   "play": "ИГРАТЬ",
   "again": "ЕЩЁ РАЗ",
   "resume": "ПРОДОЛЖИТЬ",
@@ -156,5 +156,23 @@
   "fx.bossHonk": "БИ-БИП!",
   "skill.whip": "🎀 ХЛЫСТ",
   "skill.shield": "🫧 ЩИТ",
-  "fx.shield": "ПУФ!"
+  "fx.shield": "ПУФ!",
+  "typeIcon.soapDay": "🧼",
+  "typeIcon.king": "👑",
+  "typeIcon.night": "🌙",
+  "typeIcon.flushOnly": "🌀",
+  "btn.ult": "🌀",
+  "hud.timer": "⏱ {n}",
+  "hud.toFlush": "🌀 {n}",
+  "key.space": "ПРОБЕЛ",
+  "type.soapDay": "🧼 СКОЛЬЗКИЙ ДЕНЬ!",
+  "type.king": "👑 ЦАРЬ ОБОДКА!",
+  "type.night": "🌙 НОЧЬ!",
+  "type.flushOnly": "🌀 ТОЛЬКО СМЫВЫ!",
+  "fx.ult": "СЛИИИВ!",
+  "fx.climbBack": "Я СНОВА ТУТ!",
+  "fx.blocked": "ДЗЫНЬ!",
+  "fx.bossOpen": "БЕЙ ЕГО!",
+  "boss.name2": "ШКИБИДОН В ОЧКАХ!",
+  "boss.name3": "ШКИБИДОН-ДИДЖЕЙ!"
 }

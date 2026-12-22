@@ -7,6 +7,7 @@ import type { World } from '../core/World';
 import { BOSS } from '../config/bosses';
 import type { BossState } from '../entities/bosses/shkibidon';
 import { BEAT } from '../entities/bosses/shkibidon';
+import { beatsToBlast, isLive } from '../entities/bosses/speakers';
 import type { Fighter } from '../entities/fighter';
 import { wrapAngle } from '../combat/combat';
 import { t } from '../i18n';
@@ -24,6 +25,7 @@ import {
   buildQtip,
   buildPlug,
   buildShkibidon,
+  buildSpeaker,
   buildRubber,
   buildSock,
   type CharParts,
@@ -44,6 +46,7 @@ const BUILDERS: Record<Fighter['kind'], () => CharParts> = {
   qtip: buildQtip,
   plug: buildPlug,
   boss: buildShkibidon,
+  speaker: buildSpeaker,
 };
 
 interface DuckView {
@@ -124,6 +127,9 @@ export class GameRenderer {
   private readonly spitMat = new THREE.MeshToonMaterial({ color: 0x3fd0ff, emissive: 0x0a4a66 });
   private readonly spitMarkerMat = new THREE.MeshBasicMaterial({ color: 0x3fb0ff, transparent: true, opacity: 0.85, depthWrite: false });
   private readonly markerMat = new THREE.MeshBasicMaterial({ color: 0xff3d6e, transparent: true, opacity: 0.8, depthWrite: false });
+  /** Speaker sound waves: a warning circle on the rim, then a ring that shoots outward. */
+  private readonly waveMat = new THREE.MeshBasicMaterial({ color: 0xff2fb0, transparent: true, opacity: 0.8, depthWrite: false });
+  private readonly waveViews: THREE.Mesh[] = [];
   private readonly brush: THREE.Group;
   private brushK = 0;
   private readonly disco: THREE.Group;
@@ -248,6 +254,11 @@ export class GameRenderer {
   worldToScreen(x: number, y: number, z: number): { x: number; y: number } {
     this.tmp.set(x, y, z).project(this.camera);
     return { x: ((this.tmp.x + 1) / 2) * window.innerWidth, y: ((1 - this.tmp.y) / 2) * window.innerHeight };
+  }
+
+  /** Screen pixels per world unit (orthographic, so the same everywhere). */
+  pxPerUnit(): number {
+    return window.innerHeight / (this.camera.top - this.camera.bottom);
   }
 
   addShake(amount: number): void {
@@ -377,6 +388,7 @@ export class GameRenderer {
     this.syncBubble(world, dt);
     this.syncLaser(world);
     this.syncSpits(world);
+    this.syncSpeakers(world);
     this.syncHazards(world, dt);
     this.toilet.update(dt, this.time, this.camAz);
     this.particles.update(dt);
@@ -417,6 +429,38 @@ export class GameRenderer {
         this.particles.burst(f.x + b!.laserX * t, y * 0.6, f.z + b!.laserZ * t, 1, Math.random() < 0.5 ? 0xff4d6d : 0xffe14d, { speed: 2, up: 2, size: 0.09, life: 0.3 });
       }
     }
+  }
+
+  private syncSpeakers(world: World): void {
+    const b = world.boss;
+    let n = 0;
+    if (b && !b.flushed) {
+      const S = BOSS.speakers;
+      const k = b.beatT / BEAT;
+      const left = beatsToBlast(b.beat);
+      for (const f of world.fighters) {
+        if (f.kind !== 'speaker' || f.state !== 'active') continue;
+        const cones = this.views.get(f.id)?.body.userData.cones as THREE.Object3D[] | undefined;
+        cones?.forEach((c) => c.scale.setScalar(1 + Math.max(0, 1 - k * 2) * 0.28));
+        // Expanding ring right after a blast, pulsing circle for the last beats before the next one.
+        const blast = left === 0 && isLive(f);
+        const warn = left > 0 && left <= S.warnBeats;
+        if (!blast && !warn) continue;
+        let m = this.waveViews[n];
+        if (!m) {
+          m = new THREE.Mesh(this.markerGeo, this.waveMat);
+          m.rotation.x = -Math.PI / 2;
+          this.scene.add(m);
+          this.waveViews.push(m);
+        }
+        n++;
+        m.visible = true;
+        m.position.set(f.x, blast ? 0.5 : 0.06, f.z);
+        m.scale.setScalar(S.radius * (blast ? 0.25 + 0.9 * Math.min(1, k * 1.8) : 1 + Math.sin(this.time * 20) * 0.04));
+        if (blast && k > 0.6) m.visible = false;
+      }
+    }
+    for (let i = n; i < this.waveViews.length; i++) this.waveViews[i].visible = false;
   }
 
   private syncBubble(world: World, dt: number): void {
@@ -571,7 +615,16 @@ export class GameRenderer {
     }
 
     // Soapy rim: tint + bubbles.
-    this.soapK += ((ev === 'soap' ? 1 : 0) - this.soapK) * ease;
+    if (world.ultT > 0 && dt > 0) {
+      // The ultimate: spray torn off the rim, spinning into the bowl.
+      for (let i = 0; i < 4; i++) {
+        const a = Math.random() * Math.PI * 2;
+        const q = ringPos(a, (Math.random() - 0.5) * 3.4);
+        this.particles.burst(q.x, 0.25, q.z, 1, Math.random() < 0.6 ? 0x5fe0ff : 0xffffff, { speed: 1.5, up: 2.5, size: 0.17, life: 0.5 });
+      }
+      this.addShake(dt * 2.6);
+    }
+    this.soapK += ((ev === 'soap' || world.level.type === 'soapDay' ? 1 : 0) - this.soapK) * ease;
     this.toilet.setSoap(this.soapK);
     if (this.soapK > 0.3 && Math.random() < dt * 25) {
       const a = Math.random() * Math.PI * 2;
@@ -591,7 +644,7 @@ export class GameRenderer {
     shadow.rotation.x = -Math.PI / 2;
     this.scene.add(shadow);
     let label: HTMLDivElement | null = null;
-    if (f.kind !== 'player' && f.kind !== 'boss') {
+    if (f.kind !== 'player' && f.kind !== 'boss' && f.kind !== 'speaker') {
       label = document.createElement('div');
       label.className = 'label';
       this.labels.appendChild(label);

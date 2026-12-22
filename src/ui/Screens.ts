@@ -1,6 +1,7 @@
 import { STAT_IDS, isMaxed, statCost, statValueText, type StatId } from '../progression/stats';
 import type { SaveData } from '../platform/save';
 import type { World } from '../core/World';
+import { levelType } from '../levels/levelTypes';
 import { t } from '../i18n';
 import { xpToNext, type StageSkill } from '../entities/player/stages';
 
@@ -47,7 +48,7 @@ export class Screens {
       `<div class="panel menu">
         <div class="logo">${t('title')}</div>
         <div class="logo-scrap"></div>
-        <div class="menu-row"><span class="chip">${t('menu.level', { n: save.level })}</span>${coinChip(save.coins)}</div>
+        <div class="menu-row"><span class="chip">${levelIcon(save.level)}${t('menu.level', { n: save.level })}</span>${coinChip(save.coins)}</div>
         ${heroBar(save.heroLevel, save.xp, xpToNext(save.heroLevel))}
         <button class="big-btn" data-act="play">${t('play')}</button>
         <button class="mid-btn" data-act="shop">${t('shop')}</button>
@@ -126,7 +127,7 @@ export class Screens {
         <div class="cards">${cards}</div>
         <div class="btn-row">
           <button class="mid-btn" data-act="back">${t('back')}</button>
-          <button class="big-btn" data-act="play">${t('play')} ▶ ${save.level}</button>
+          <button class="big-btn" data-act="play">${t('play')} ▶ ${levelIcon(save.level)}${save.level}</button>
         </div>
       </div>`,
       { play: onPlay, back: onBack },
@@ -153,6 +154,13 @@ export class Screens {
       b.addEventListener('click', () => actions[b.dataset.act!]?.());
     });
   }
+}
+
+/** Icon of a special or boss level, so you know what's coming. */
+function levelIcon(n: number): string {
+  if (n % 5 === 0) return '🚽 ';
+  const type = levelType(n);
+  return type ? `${t(`typeIcon.${type}`)} ` : '';
 }
 
 function coinChip(n: number): string {

@@ -146,6 +146,27 @@ export class Sfx {
     this.tone('triangle', base, base * 1.02, 0.9, 0.12, 0.1);
     this.tone('sine', base * 2, base * 2.03, 0.9, 0.05, 0.1);
   }
+  /** Ultimate: the handle clanks, then the whole bowl roars. */
+  ult(): void {
+    this.tone('square', 300, 120, 0.12, 0.3);
+    this.noise(2.2, 'lowpass', 300, 3200, 1, 3, 0.08);
+    this.tone('sawtooth', 60, 240, 1.8, 0.2, 0.08);
+  }
+  ultReady(): void {
+    [523, 784, 1046, 1568].forEach((f, i) => this.tone('triangle', f, f, 0.16, 0.2, i * 0.07));
+  }
+  soundWave(): void {
+    this.tone('sine', 150, 38, 0.35, 0.9);
+    this.tone('sawtooth', 220, 60, 0.2, 0.12);
+  }
+  clank(): void {
+    this.tone('square', 1250, 1180, 0.1, 0.09);
+    this.tone('triangle', 1870, 1800, 0.16, 0.12);
+  }
+  crash(): void {
+    this.noise(0.5, 'highpass', 2500, 700, 0.55, 1);
+    this.tone('sawtooth', 700, 60, 0.45, 0.2);
+  }
   boing(): void {
     this.tone('sine', 180, 760, 0.28, 0.45);
     this.tone('square', 300, 900, 0.18, 0.06);

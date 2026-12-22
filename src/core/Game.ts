@@ -36,6 +36,8 @@ export class Game {
   private last = performance.now();
   private hitstop = 0;
   private save: SaveData = loadSave();
+  private readonly night: HTMLElement;
+  private nightPx = 0;
 
   constructor() {
     const $ = (id: string) => document.getElementById(id)!;
@@ -46,6 +48,7 @@ export class Game {
     });
     this.screens = new Screens($('screens'));
     this.fx = new FxText($('fx'));
+    this.night = $('night');
 
     this.newWorld();
     this.showMenu();
@@ -101,7 +104,32 @@ export class Game {
     this.screens.hide();
     this.fx.clear();
     this.setPhase('playing');
-    this.fx.banner(this.world.level.boss ? t('boss.name') : t('intro', { n: this.world.level.id }), this.world.level.boss ? 'boss' : 'intro');
+    const { boss, type, id } = this.world.level;
+    if (boss) this.fx.banner(this.bossName(), 'boss');
+    else this.fx.banner(type ? t(`type.${type}`) : t('intro', { n: id }), 'intro');
+  }
+
+  private bossName(): string {
+    const v = this.world.level.boss ?? 1;
+    return t(v === 2 || v === 3 ? `boss.name${v}` : 'boss.name');
+  }
+
+  /** Night level: a dark sheet with a round hole that follows the hero. The disco lights it up. */
+  private updateNight(): void {
+    const w = this.world;
+    const on = w.level.type === 'night' && this.phase !== 'menu' && this.phase !== 'shop';
+    const el = this.night;
+    el.style.opacity = !on ? '0' : w.event?.kind === 'dance' ? '0.35' : '1';
+    if (!on) return;
+    const p = w.player;
+    const s = this.renderer.worldToScreen(p.x, p.y + 0.8, p.z);
+    el.style.transform = `translate(${s.x}px, ${s.y}px) translate(-50%, -50%)`;
+    const N = BALANCE.levelTypes.night;
+    const px = Math.round(this.renderer.pxPerUnit());
+    if (px === this.nightPx) return;
+    this.nightPx = px;
+    el.style.setProperty('--clear', `${px * N.clear}px`);
+    el.style.setProperty('--dark', `${px * N.dark}px`);
   }
 
   private pause(): void {
@@ -154,16 +182,19 @@ export class Game {
         this.hitstop -= dt;
       } else {
         this.acc += dt;
-        let input: SimInput = this.phase === 'playing' ? this.readInput() : NO_INPUT;
+        // Read only when a step will run: reading consumes one-shot presses, and on fast (120+ Hz) screens
+        // many frames have no step, which would swallow them.
+        let input: SimInput = this.phase === 'playing' && this.acc >= STEP ? this.readInput() : NO_INPUT;
         while (this.acc >= STEP) {
           this.world.step(STEP, input);
-          input = { ...input, attack: false, dash: false, ability: false };
+          input = { ...input, attack: false, dash: false, ability: false, ult: false };
           this.acc -= STEP;
         }
       }
     }
 
     this.renderer.sync(this.world, this.acc / STEP, this.phase === 'paused' ? 0 : dt);
+    this.updateNight();
     this.hud.update(this.world);
     this.renderer.render();
     requestAnimationFrame((n) => this.frame(n));
@@ -178,6 +209,7 @@ export class Game {
       attack: i.attack,
       dash: i.dash,
       ability: i.ability,
+      ult: i.ult,
       basisAngle: angle,
     };
   }
@@ -259,7 +291,7 @@ export class Game {
       this.sfx.bossHonk();
       r.addShake(0.4);
       parts.burst(0, RING.waterY + 0.2, 0, 40, 0x6fdcee, { speed: 5, up: 10, size: 0.14, life: 1 });
-      this.fx.banner(t('boss.name'), 'boss');
+      this.fx.banner(this.bossName(), 'boss');
       void f;
     });
     b.on('bossBeat', ({ beat }) => {
@@ -294,6 +326,36 @@ export class Game {
       this.fx.banner(t('fx.greatFlush'), 'flush c4 great');
       this.popAt(`+${coins}`, f.x, RING.waterY + 2, f.z, 'coins');
       this.hud.bumpCoins();
+    });
+    b.on('ultReady', () => {
+      this.sfx.ultReady();
+      const p = this.world.player;
+      this.popAt(t('btn.ult'), p.x, p.y + 2, p.z, 'strong');
+    });
+    b.on('ult', () => {
+      this.sfx.ult();
+      this.sfx.flush(4);
+      r.toilet.flush(3);
+      r.addShake(0.5);
+      r.addPunch(0.15);
+      this.hitstop = 0.12;
+      this.fx.banner(t('fx.ult'), 'flush great');
+    });
+    b.on('climbBack', ({ fighter: f }) => this.popAt(t('fx.climbBack'), f.x, f.y + 1, f.z, 'panic'));
+    b.on('bossBlocked', ({ fighter: f }) => {
+      this.sfx.clank();
+      this.popAt(t('fx.blocked'), f.x, f.y + 3, f.z, 'slip');
+    });
+    b.on('soundWave', ({ x, y, z }) => {
+      this.sfx.soundWave();
+      r.addShake(0.15);
+      parts.burst(x, y + 0.6, z, 12, 0xff5fd2, { speed: 6, up: 1, size: 0.1, life: 0.35 });
+    });
+    b.on('speakerBroken', ({ fighter: f, left }) => {
+      this.sfx.crash();
+      r.addShake(0.3);
+      for (const c of [0x6a3fd6, 0xffe14d, 0x1d1424]) parts.burst(f.x, f.y + 0.8, f.z, 10, c, { speed: 5, up: 5, size: 0.14, life: 0.7 });
+      if (left === 0 && this.world.ultT <= 0 && !this.world.boss?.flushed) this.fx.banner(t('fx.bossOpen'), 'event');
     });
     b.on('spit', () => this.sfx.spit());
     b.on('bossLaser', ({ firing }) => {

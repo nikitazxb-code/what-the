@@ -191,3 +191,19 @@ body { font-family: 'Trebuchet MS', 'Arial Rounded MT Bold', 'Segoe UI', system-
 @keyframes bossflash { 50% { background: #ff5fd2; } }
 .hud-boss { top: 66px; }
 .hud-boss ~ .hud-plug, .hud-plug { top: 112px; }
+
+/* ---------- Ultimate: fills clockwise with --ult (0..1, set by the HUD), pulses when ready ---------- */
+.hud-ult { position: absolute; right: 100px; bottom: 20px; width: 76px; height: 76px; border-radius: 50%; border: 4px solid #1d1424; display: flex; align-items: center; justify-content: center; font-size: 34px; box-shadow: 0 5px 0 #1d1424; }
+.hud-ult, .tbtn-ult { background: conic-gradient(#19c8e8 calc(var(--ult, 0) * 360deg), #8fa3b5 0); }
+.hud-ult .key { position: absolute; bottom: -10px; left: 50%; transform: translateX(-50%); font-size: 12px; font-weight: 900; background: #fff7e6; color: #1d1424; border: 2px solid #1d1424; border-radius: 8px; padding: 0 5px; opacity: 0; }
+.tbtn-ult { right: 132px; bottom: 122px; width: 84px; height: 84px; font-size: 36px; opacity: 0.6; }
+.ult-ready .hud-ult, .ult-ready .tbtn-ult { background: #19c8e8; opacity: 1; animation: ultready 0.6s ease-in-out infinite; }
+.ult-ready .hud-ult .key { opacity: 1; }
+@keyframes ultready { 50% { transform: scale(1.16); background: #ffe14d; } }
+@media (pointer: coarse) { .hud-ult { display: none; } }
+
+/* Night level: moved and sized from Game.updateNight */
+#night { position: absolute; left: 0; top: 0; width: 300vmax; height: 300vmax; pointer-events: none; opacity: 0; transition: opacity 0.4s; will-change: transform; background: radial-gradient(circle, transparent var(--clear, 150px), rgba(10,6,40,0.94) var(--dark, 300px)); }
+
+.banner.boss { white-space: normal; text-align: center; width: 94vw; line-height: 1; }
+.hud-boss.locked .boss-fill { background: #9aa6c8; }

@@ -6,6 +6,7 @@ import { dirTo, distance, inArc, knockback, wrapAngle } from '../combat/combat';
 import { createFighter, setState, type EnemyKind, type Fighter } from '../entities/fighter';
 import { updateEnemy } from '../entities/enemies/chaser';
 import { BEAT, createBossState, recover, startWobble, updateBoss, type BossState } from '../entities/bosses/shkibidon';
+import { hasSpeakers, breakSpeakers, hitSpeaker, updateSpeakers } from '../entities/bosses/speakers';
 import { levelScale, randomKind, type LevelDef, type SpawnDef } from '../levels/levels';
 import type { PlayerStats } from '../progression/stats';
 import { STAGES, stageBody, stageHas } from '../entities/player/stages';
@@ -20,6 +21,8 @@ export interface SimInput {
   dash: boolean;
   /** Use the ability (paper plane). */
   ability?: boolean;
+  /** Use the ultimate (needs a full charge). */
+  ult?: boolean;
   /**
    * Rim-normal angle the direction was built from (rim-relative controls). The sim turns the direction by
    * how far the player's rim normal has turned since, so a held key keeps following the rim.
@@ -93,6 +96,11 @@ export class World {
   /** Softness aura (stage 7): bubble up, or seconds until it regrows. */
   shieldUp = false;
   shieldCd = 0;
+  /** Ultimate: charge 0..1 and seconds left while the whirlpool runs. */
+  ultCharge = 0;
+  ultT = 0;
+  /** King of the Rim: seconds left to survive (0 on other levels). */
+  surviveT = 0;
   /** Shkibidon fight state (boss levels only). */
   boss: BossState | null = null;
   spits: Spit[] = [];
@@ -125,6 +133,7 @@ export class World {
     this.nameFor = opts.nameFor ?? ((k) => k);
     this.eventsOn = !opts.noEvents;
     this.scale = levelScale(level.id);
+    if (level.type === 'king') this.surviveT = BALANCE.levelTypes.king.duration;
     this.player = createFighter('player', 'player');
     if (opts.player) {
       const s = opts.player;
@@ -190,10 +199,11 @@ export class World {
 
     if (this.state === 'playing') this.updatePlayer(input);
     else this.player.wx = this.player.wz = 0;
+    this.updateUlt(dt, !!input.ult);
 
     this.updateBossFight(dt);
     for (const f of this.fighters) {
-      if (f.kind !== 'player' && f.kind !== 'boss' && f.state === 'active') updateEnemy(this, f, dt);
+      if (f.kind !== 'player' && f.kind !== 'boss' && f.kind !== 'speaker' && f.state === 'active') updateEnemy(this, f, dt);
     }
     this.updateDashHits();
     for (const f of this.fighters) this.integrate(f, dt);
@@ -212,6 +222,10 @@ export class World {
 
   hit(attacker: Fighter | null, target: Fighter, dmg: number, baseKb: number, dir: { x: number; z: number }): void {
     if (target.state !== 'active' || target.invuln > 0) return;
+    if (target.kind === 'speaker') {
+      hitSpeaker(this, attacker, target, dir);
+      return;
+    }
     if (this.boss && target === this.boss.f) {
       this.hitBoss(attacker, dmg, baseKb, dir);
       return;
@@ -254,7 +268,13 @@ export class World {
     if (b.phase === 'wobble') {
       kb = knockback(baseKb, f.wetness, power, f.softness, f.mass) * BOSS.wobble.kbMul * (crit ? BALANCE.stats.critMul : 1);
       f.vy = 2 + kb * 0.3;
+    } else if (hasSpeakers(this)) {
+      // The speakers' sound wall protects the boss: break them first.
+      f.hitFlash = 0.08;
+      this.bus.emit('bossBlocked', { fighter: f });
+      return;
     } else {
+      if (attacker === this.player) this.chargeUlt(BALANCE.ult.perBossHit);
       b.stability -= dmg * power * (crit ? BALANCE.stats.critMul : 1);
       b.sinceHit = 0;
       kb = knockback(baseKb, 0, power, f.softness, f.mass) * BOSS.stableKbMul;
@@ -283,6 +303,7 @@ export class World {
       this.bus.emit('bossBeat', { beat: b.beat });
     }
     if (b.f.state === 'active') updateBoss(this, b, dt, onBeat);
+    if (onBeat) updateSpeakers(this, b);
     b.minionT -= dt;
     if (b.minionT <= 0) {
       b.minionT = BOSS.minions.every;
@@ -429,8 +450,58 @@ export class World {
 
   aliveEnemies(): number {
     let n = 0;
-    for (const f of this.fighters) if (f.kind !== 'player' && f.state !== 'gone') n++;
+    for (const f of this.fighters) if (f.kind !== 'player' && f.kind !== 'speaker' && f.state !== 'gone') n++;
     return n;
+  }
+
+  // ---------- ultimate ----------
+
+  private chargeUlt(amount: number): void {
+    if (this.ultT > 0 || this.ultCharge >= 1) return;
+    this.ultCharge = Math.min(1, this.ultCharge + amount);
+    if (this.ultCharge > 0.999) {
+      this.ultCharge = 1;
+      this.bus.emit('ultReady', {});
+    }
+  }
+
+  /** "Flush": a whirlpool drags everyone but the hero into the bowl (the pull itself is in integrate). */
+  private updateUlt(dt: number, pressed: boolean): void {
+    const U = BALANCE.ult;
+    if (this.ultT > 0) this.ultT = Math.max(0, this.ultT - dt);
+    // Works while stunned too: it doubles as a panic button.
+    if (pressed && this.state === 'playing' && this.ultT <= 0 && this.ultCharge >= 1 && this.player.state === 'active') {
+      this.ultCharge = 0;
+      this.ultT = U.duration;
+      this.player.invuln = Math.max(this.player.invuln, U.duration);
+      this.player.vy = 9;
+      this.bus.emit('ult', { fighter: this.player });
+      if (this.plugT > 0) {
+        this.plugT = 0;
+        this.bus.emit('plugged', { fighter: null, on: false });
+      }
+      breakSpeakers(this);
+      const b = this.boss;
+      if (b && !b.flushed && b.f.state === 'active' && b.phase !== 'wobble') {
+        b.stability -= U.bossDmg;
+        b.sinceHit = 0;
+        if (b.stability <= 0) startWobble(this, b);
+      }
+    }
+    if (this.ultT <= 0) return;
+    for (const e of this.enemies()) {
+      if (e.state !== 'active' || e.kind === 'boss' || e.kind === 'speaker') continue;
+      e.stun = Math.max(e.stun, 0.25);
+      e.ai.panicT = 0;
+      e.ai.lunging = false;
+      e.wx = e.wz = 0;
+    }
+  }
+
+  /** Is the whirlpool of the ultimate dragging this fighter? */
+  private ultPulls(f: Fighter): boolean {
+    if (this.ultT <= 0 || f === this.player) return false;
+    return f.kind !== 'boss' || this.boss?.phase === 'wobble';
   }
 
   // ---------- player ----------
@@ -682,16 +753,24 @@ export class World {
         return;
       }
       case 'active': {
+        if (f.kind === 'speaker') {
+          // Bolted to the porcelain, but keeps its cones on the hero.
+          f.facing = Math.atan2(this.player.z - f.z, this.player.x - f.x);
+          f.vx = f.vz = f.vy = f.mx = f.mz = f.hop = 0;
+          f.y = surfaceY(f.rd);
+          return;
+        }
         const P = BALANCE.physics;
         const ev = this.event?.kind;
+        const soapDay = this.level.type === 'soapDay' ? BALANCE.levelTypes.soapDay : null;
         const airborne = f.hop > 0.02;
         const slippy = f.slipT > 0 || ev === 'soap';
-        const fr = slippy ? P.slipFriction : airborne ? P.airFriction : P.friction;
+        const fr = slippy ? P.slipFriction : soapDay ? soapDay.friction : airborne ? P.airFriction : P.friction;
         const k = Math.exp(-fr * dt);
         f.vx *= k;
         f.vz *= k;
         // Controlled velocity has inertia: fighters speed up, brake and turn smoothly.
-        const acc = slippy ? P.slipAccel : airborne ? P.airAccel : P.accel;
+        const acc = slippy ? P.slipAccel : airborne ? P.airAccel : soapDay ? soapDay.accel : P.accel;
         const ka = 1 - Math.exp(-acc * dt);
         f.mx += (f.wx - f.mx) * ka;
         f.mz += (f.wz - f.mz) * ka;
@@ -706,6 +785,14 @@ export class World {
           const pull = BALANCE.events.autoFlush.pull * (0.6 + (RING.halfWidth - f.rd) / (RING.halfWidth * 2)) * dt;
           f.vx -= f.rnx * pull;
           f.vz -= f.rnz * pull;
+        }
+
+        const drained = this.ultPulls(f);
+        if (drained) {
+          const U = BALANCE.ult;
+          const k2 = dt / Math.sqrt(Math.max(1, f.mass));
+          f.vx += (-f.rnx * U.pull - f.rnz * U.swirl) * k2;
+          f.vz += (-f.rnz * U.pull + f.rnx * U.swirl) * k2;
         }
 
         // Running is rim-relative: the controlled part of the motion follows the oval's curve (offset
@@ -745,7 +832,7 @@ export class World {
         if (side) {
           const s = side === 'out' ? 1 : -1;
           const outV = (f.vx * F.nx + f.vz * F.nz) * s;
-          const sucked = ev === 'autoFlush' && side === 'in';
+          const sucked = (ev === 'autoFlush' || drained) && side === 'in';
           const stableBoss = !!this.boss && f === this.boss.f && this.boss.phase !== 'wobble';
           const over = !stableBoss && (f.hop > 0.02 || outV > P.lipBreak || f.ai.panicT > 0 || sucked);
           if (!over) {
@@ -851,6 +938,7 @@ export class World {
     f.mx = f.mz = f.wx = f.wz = 0;
     f.vy = Math.max(f.vy, 3);
     f.fallSide = side;
+    f.drained = side === 'in' && this.ultPulls(f);
     f.windupT = 0;
     f.ai.lunging = false;
     setState(f, 'falling');
@@ -861,7 +949,8 @@ export class World {
         this.livesLost++;
       }
       this.bus.emit('playerFell', { side, lives: this.lives });
-    } else if (side === 'out' && f.kind !== 'boss') {
+    } else if (side === 'out' && f.kind !== 'boss' && this.level.type !== 'flushOnly') {
+      this.chargeUlt(BALANCE.ult.perKnockout);
       const coins = Math.round(BALANCE.reward.knockout * this.scale.coins * this.coinMul(f));
       this.coins += coins;
       this.knockouts++;
@@ -890,6 +979,7 @@ export class World {
       this.flushes++;
       this.bestCombo = Math.max(this.bestCombo, 1);
       this.spits = [];
+      breakSpeakers(this);
       this.bus.emit('bossFlush', { fighter: f, coins });
       if (this.state === 'playing') {
         this.state = 'won';
@@ -897,7 +987,8 @@ export class World {
       }
       return;
     }
-    const plugs = ENEMIES[f.kind as EnemyKind]?.plugs;
+    // The ultimate's whirlpool swallows plugs whole.
+    const plugs = ENEMIES[f.kind as EnemyKind]?.plugs && !f.drained;
     if (plugs || this.plugT > 0) {
       // Plugged drain: no flush, just a plain knock-off.
       const coins = Math.round(BALANCE.reward.knockout * this.scale.coins * this.coinMul(f));
@@ -913,10 +1004,11 @@ export class World {
     this.combo = this.time - this.lastFlushTime <= BALANCE.reward.comboWindow ? this.combo + 1 : 1;
     this.lastFlushTime = this.time;
     this.bestCombo = Math.max(this.bestCombo, this.combo);
-    const coins = Math.round(BALANCE.reward.flush * this.combo * this.scale.coins * this.coinMul(f));
+    const coins = Math.round(BALANCE.reward.flush * (f.drained ? 1 : this.combo) * this.scale.coins * this.coinMul(f));
     this.coins += coins;
     this.knockouts++;
     this.flushes++;
+    if (!f.drained) this.chargeUlt(BALANCE.ult.perFlush);
     this.bus.emit('flush', { fighter: f, combo: this.combo, coins });
   }
 
@@ -934,7 +1026,20 @@ export class World {
       return;
     }
     if (f !== this.player) {
-      setState(f, 'gone');
+      if (f.fallSide !== 'out' || this.level.type !== 'flushOnly' || this.state !== 'playing') {
+        setState(f, 'gone');
+        return;
+      }
+      // Only flushes count here: back onto the rim, wetter, so the next shove sends it farther.
+      f.wetness += BALANCE.levelTypes.flushOnly.climbWetness;
+      const F = ringFrame(f.x, f.z, FA);
+      f.spawn = { style: 'jump', fx: f.x, fy: f.y, fz: f.z, tx: F.cx, tz: F.cz, dur: 0.8, peak: 5 };
+      f.vx = f.vz = f.vy = 0;
+      f.mx = f.mz = f.wx = f.wz = 0;
+      f.stun = 0;
+      f.fallSide = null;
+      setState(f, 'spawning');
+      this.bus.emit('climbBack', { fighter: f });
       return;
     }
     if (this.lives <= 0) {
@@ -969,6 +1074,8 @@ export class World {
         const d = Math.hypot(dx, dz);
         const min = a.radius + b.radius;
         if (d >= min || d < 1e-4) continue;
+        // The boss rolls right past its own speakers.
+        if ((a.kind === 'speaker' && b.kind === 'boss') || (a.kind === 'boss' && b.kind === 'speaker')) continue;
         const overlap = min - d;
         const nx = dx / d;
         const nz = dz / d;
@@ -993,7 +1100,7 @@ export class World {
           [a, b, 1],
           [b, a, -1],
         ] as const) {
-          if (s.kind === 'player' || s.kind === 'boss' || !ENEMIES[s.kind].bouncy || s.ai.springCd > 0 || s.stun > 0) continue;
+          if (s.kind === 'player' || s.kind === 'boss' || s.kind === 'speaker' || !ENEMIES[s.kind].bouncy || s.ai.springCd > 0 || s.stun > 0) continue;
           s.ai.springCd = SP.cooldown;
           const k = SP.kb * (1 + o.wetness / 200);
           o.vx += (nx * sign * k) / o.mass;
@@ -1081,7 +1188,7 @@ export class World {
       if (!this.eventsOn) return;
       this.eventTimer -= dt;
       if (this.eventTimer > 0 || this.aliveEnemies() === 0) return;
-      const pool = (this.level.boss ? BOSS_EVENT_KINDS : EVENT_KINDS).filter((k) => k !== this.lastEvent);
+      const pool = (this.level.boss ? BOSS_EVENT_KINDS : EVENT_KINDS).filter((k) => k !== this.lastEvent && !(k === 'soap' && this.level.type === 'soapDay'));
       this.startEvent(pool[Math.floor(this.rng() * pool.length)]);
       return;
     }
@@ -1190,8 +1297,36 @@ export class World {
 
   // ---------- flow ----------
 
+  /** King of the Rim: enemies without end until the clock runs out, then everyone is blown off. */
+  private updateKing(dt: number): void {
+    const K = BALANCE.levelTypes.king;
+    this.surviveT = Math.max(0, this.surviveT - dt);
+    if (this.surviveT <= 0) {
+      this.state = 'won';
+      this.endTimer = 1.6;
+      for (const e of this.enemies()) {
+        if (e.state !== 'active') continue;
+        e.vx += e.rnx * K.finaleKb;
+        e.vz += e.rnz * K.finaleKb;
+        e.vy = 7;
+        e.stun = 2;
+      }
+      return;
+    }
+    this.spawnTimer -= dt;
+    if (this.spawnTimer > 0) return;
+    this.spawnTimer = K.spawnEvery;
+    if (this.aliveEnemies() < Math.min(K.maxCap, K.max + K.perLevel * this.level.id)) {
+      this.spawnEnemy({ kind: randomKind(this.rng), giant: this.rng() < K.giantChance });
+    }
+  }
+
   private updateWaves(dt: number): void {
     if (this.state !== 'playing') return;
+    if (this.level.type === 'king') {
+      this.updateKing(dt);
+      return;
+    }
     if (this.spawnQueue.length > 0) {
       this.spawnTimer -= dt;
       if (this.spawnTimer <= 0) {

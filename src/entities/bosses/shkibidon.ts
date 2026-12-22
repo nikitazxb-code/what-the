@@ -1,11 +1,12 @@
 import { BOSS } from '../../config/bosses';
 import { MEAN_R, RING } from '../../arena/ring';
 import { distance, wrapAngle } from '../../combat/combat';
+import { hasSpeakers, placeSpeakers } from './speakers';
 import type { Fighter } from '../fighter';
 import type { World } from '../../core/World';
 
 export type BossPhase = 'chase' | 'windup' | 'ram' | 'spit' | 'laser' | 'wobble';
-export type BossAttack = 'ram' | 'spit' | 'laser';
+export type BossAttack = 'ram' | 'spit' | 'laser' | 'speakers';
 
 /** Everything the boss fight keeps besides the boss fighter itself. */
 export interface BossState {
@@ -65,6 +66,7 @@ export function createBossState(f: Fighter, version: number): BossState {
 }
 
 export function attackOrder(version: number): readonly BossAttack[] {
+  if (version >= BOSS.speakers.fromVersion) return BOSS.attacks.v3;
   return version >= BOSS.laser.fromVersion ? BOSS.attacks.v2 : BOSS.attacks.v1;
 }
 
@@ -148,6 +150,9 @@ export function updateBoss(w: World, b: BossState, dt: number, onBeat: boolean):
           b.rammed.clear();
           setBossPhase(b, 'laser');
           w.bus.emit('bossLaser', { fighter: f, firing: false });
+        } else if (next === 'speakers' && !hasSpeakers(w)) {
+          placeSpeakers(w, b);
+          setBossPhase(b, 'chase');
         } else {
           b.spitsLeft = BOSS.spit.count;
           setBossPhase(b, 'spit');

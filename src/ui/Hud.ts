@@ -1,5 +1,6 @@
 import { BALANCE } from '../config/balance';
 import type { World } from '../core/World';
+import { hasSpeakers } from '../entities/bosses/speakers';
 import { t } from '../i18n';
 import { stageHas } from '../entities/player/stages';
 
@@ -15,6 +16,8 @@ export class Hud {
   private boss: HTMLElement;
   private bossFill: HTMLElement;
   private abilityCd = -1;
+  private bossIcon: HTMLElement;
+  private ultCharge = -1;
   private last = '';
   /** Coins already in the bank before this level. */
   bank = 0;
@@ -32,6 +35,7 @@ export class Hud {
       <div class="hud-combo"></div>
       <div class="hud-plug"></div>
       <div class="hud-boss"><span class="boss-icon">🚽</span><div class="boss-track"><div class="boss-fill"></div></div></div>
+      <div class="hud-ult">${t('btn.ult')}<span class="key">${t('key.space')}</span></div>
       <div class="hud-ability">${t('btn.ability')}<span class="key">L</span></div>`;
     this.wave = root.querySelector('.hud-wave')!;
     this.enemies = root.querySelector('.hud-enemies')!;
@@ -43,7 +47,13 @@ export class Hud {
     this.plug = root.querySelector('.hud-plug')!;
     this.boss = root.querySelector('.hud-boss')!;
     this.bossFill = root.querySelector('.boss-fill')!;
-    root.querySelector('.pause-btn')!.addEventListener('click', onPause);
+    this.bossIcon = root.querySelector('.boss-icon')!;
+    const pause = root.querySelector<HTMLButtonElement>('.pause-btn')!;
+    pause.addEventListener('click', () => {
+      // Drop focus, or Space (the ultimate) would press the button again.
+      pause.blur();
+      onPause();
+    });
   }
 
   setVisible(v: boolean): void {
@@ -72,21 +82,36 @@ export class Hud {
       this.abilityCd = cd;
       this.root.parentElement?.style.setProperty('--ability-cd', String(cd));
     }
+    // Ultimate charge, shared with the touch button the same way.
+    const ult = w.ultT > 0 ? 0 : Math.round(w.ultCharge * 100) / 100;
+    if (ult !== this.ultCharge) {
+      this.ultCharge = ult;
+      const app = this.root.parentElement;
+      app?.style.setProperty('--ult', String(ult));
+      app?.classList.toggle('ult-ready', ult >= 1);
+    }
     // Boss stability bar (no words): full = steady, empty and flashing = shove it into the bowl.
     const b = w.boss;
     this.boss.style.display = b && !b.flushed ? '' : 'none';
     if (b) {
       this.bossFill.style.width = `${Math.max(0, (b.stability / b.maxStability) * 100).toFixed(1)}%`;
       this.boss.classList.toggle('wobble', b.phase === 'wobble');
+      // Speakers up: the bar is locked, break them first.
+      const locked = hasSpeakers(w);
+      this.boss.classList.toggle('locked', locked);
+      const icon = locked ? '🔊' : '🚽';
+      if (this.bossIcon.textContent !== icon) this.bossIcon.textContent = icon;
     }
     const pct = Math.round(w.player.wetness);
     const comboOn = w.combo > 1 && w.time - w.lastFlushTime < BALANCE.reward.comboWindow;
     const plugS = Math.ceil(w.plugT);
-    const key = `${w.level.id}|${w.waveIndex}|${w.enemiesLeft}|${w.coins}|${w.lives}|${pct}|${comboOn ? w.combo : 0}|${plugS}`;
+    const key = `${w.level.id}|${w.waveIndex}|${w.enemiesLeft}|${w.coins}|${w.lives}|${pct}|${comboOn ? w.combo : 0}|${plugS}|${Math.ceil(w.surviveT)}`;
     if (key === this.last) return;
     this.last = key;
-    this.wave.textContent = t('hud.wave', { n: Math.max(1, w.waveIndex + 1), total: w.totalWaves });
-    this.enemies.textContent = t('hud.enemies', { n: w.enemiesLeft });
+    const king = w.level.type === 'king';
+    this.wave.textContent = king ? t('hud.timer', { n: Math.ceil(w.surviveT) }) : t('hud.wave', { n: Math.max(1, w.waveIndex + 1), total: w.totalWaves });
+    // Only-flushes level: the whirlpool icon says where they have to go.
+    this.enemies.textContent = king ? '' : t(w.level.type === 'flushOnly' ? 'hud.toFlush' : 'hud.enemies', { n: w.enemiesLeft });
     this.coins.textContent = String(this.bank + w.coins);
     this.wet.textContent = `${pct}%`;
     this.wet.style.color = `hsl(${Math.max(0, 50 - pct * 0.5)}, 95%, 55%)`;

@@ -4,8 +4,8 @@ import { ENEMIES, GIANT } from '../config/enemies';
 import type { Side } from '../arena/ring';
 
 export type EnemyKind = 'banana' | 'match' | 'dumpling' | 'crumb' | 'sock' | 'pickle' | 'rubber' | 'roach' | 'qtip' | 'plug';
-/** 'boss': Shkibidon (see config/bosses.ts, entities/bosses/). */
-export type FighterKind = 'player' | EnemyKind | 'boss';
+/** 'boss': Shkibidon (see config/bosses.ts, entities/bosses/). 'speaker': its loudspeaker, a breakable prop. */
+export type FighterKind = 'player' | EnemyKind | 'boss' | 'speaker';
 
 /**
  * spawning – jumping onto the rim (from water or after respawn)
@@ -112,6 +112,10 @@ export interface Fighter {
   hitFlash: number;
   dashHits: Set<number>;
   lastHitBy: number | null;
+  /** Dragged into the bowl by the ultimate: pays plain coins, doesn't charge the next one. */
+  drained: boolean;
+  /** Hits left (speakers only). */
+  hp: number;
   spawn: SpawnArc | null;
   ai: { peelTimer: number; wanderDir: number; panicT: number; panicCd: number; panicDir: number; turnT: number; springCd: number; lunging: boolean };
 }
@@ -119,7 +123,7 @@ export interface Fighter {
 let nextId = 1;
 
 export function createFighter(kind: FighterKind, name: string, giant = false): Fighter {
-  const s = kind === 'player' ? { ...BALANCE.player, radius: BALANCE.player.radius } : kind === 'boss' ? BOSS.body : ENEMIES[kind];
+  const s = kind === 'player' ? { ...BALANCE.player, radius: BALANCE.player.radius } : kind === 'boss' ? BOSS.body : kind === 'speaker' ? BOSS.speakers.body : ENEMIES[kind];
   const g = giant ? GIANT : null;
   return {
     id: nextId++,
@@ -183,6 +187,8 @@ export function createFighter(kind: FighterKind, name: string, giant = false): F
     hitFlash: 0,
     dashHits: new Set(),
     lastHitBy: null,
+    drained: false,
+    hp: kind === 'speaker' ? BOSS.speakers.hp : 0,
     spawn: null,
     ai: {
       peelTimer: 3 + Math.random() * 3,
