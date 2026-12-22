@@ -45,7 +45,7 @@ export type ArenaEventKind = 'duckRain' | 'soap' | 'autoFlush' | 'brush' | 'danc
 
 export type GameEvents = {
   /** ram: a dash turned into a shove. */
-  swing: { fighter: Fighter; ram?: boolean };
+  swing: { fighter: Fighter; ram?: boolean; whip?: boolean };
   windup: { fighter: Fighter };
   /** attacker is null for arena hazards (ducks, the brush). */
   hit: { attacker: Fighter | null; target: Fighter; strength: number; crit: boolean };
@@ -86,8 +86,12 @@ export type GameEvents = {
   /** Climbed back onto the rim after falling to the floor. */
   bossBack: { fighter: Fighter };
   bossFlush: { fighter: Fighter; coins: number };
+  /** v2+ laser: charging (aim line) or firing. */
+  bossLaser: { fighter: Fighter; firing: boolean };
   spit: { spit: Spit };
   spitLand: { x: number; y: number; z: number };
+  /** Player's softness bubble regrew / swallowed a hit. */
+  shield: { fighter: Fighter; up: boolean };
   win: Record<string, never>;
   lose: Record<string, never>;
 };

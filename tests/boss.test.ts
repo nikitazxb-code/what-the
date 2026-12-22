@@ -14,7 +14,8 @@ const run = (w: World, s: number) => {
 function bossWorld() {
   const bus = new EventBus<GameEvents>();
   const level = { id: 5, flushGoal: 1, boss: 1, waves: [{ enemies: [], interval: 1 }] };
-  const world = new World(level, bus, { rng: () => 0.5, noEvents: true });
+  // Stage 6: everything but the softness bubble, which would swallow the spits.
+  const world = new World(level, bus, { rng: () => 0.5, noEvents: true, stage: 6 });
   run(world, 3); // boss jumps out of the bowl
   return { bus, world, boss: world.boss! };
 }

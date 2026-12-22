@@ -153,5 +153,8 @@
   "fx.bossWobble": "В ЧАШУ ЕГО!",
   "fx.greatFlush": "ВЕЛИКИЙ СМЫВ!",
   "fx.bossBack": "Я ВЕРНУЛСЯ!",
-  "fx.bossHonk": "БИ-БИП!"
+  "fx.bossHonk": "БИ-БИП!",
+  "skill.whip": "🎀 ХЛЫСТ",
+  "skill.shield": "🫧 ЩИТ",
+  "fx.shield": "ПУФ!"
 }

@@ -24,6 +24,10 @@ export const BALANCE = {
    * the enemy nearest the aim line (within assistDeg / assistRange) and shoves the first one it touches.
    */
   plane: { cooldown: 1.8, speed: 13, life: 1.0, dmg: 9, baseKb: 7.5, radius: 0.35, height: 0.75, turnRate: 3.5, assistDeg: 70, assistRange: 9, throwDuration: 0.28 },
+  /** Unrolling whip (stage 6): the 3rd hit of the series lashes all around instead of a shove. */
+  whip: { extraRange: 1.1, arcDeg: 360, kbMul: 1.3 },
+  /** Softness aura (stage 7): a bubble that swallows one hit, then regrows after cooldown seconds. */
+  shield: { cooldown: 7, kbMul: 0.15 },
   dash: { speed: 14, duration: 0.18, cooldown: 0.45, dmg: 6, baseKb: 6 },
   physics: {
     friction: 5,

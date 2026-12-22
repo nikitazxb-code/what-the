@@ -1,7 +1,7 @@
 import { BALANCE } from '../../config/balance';
 
 /** What a stage lets the hero do (see ТЗ 3.1). */
-export type StageSkill = 'dash' | 'shove' | 'plane';
+export type StageSkill = 'dash' | 'shove' | 'plane' | 'whip' | 'shield';
 
 export interface StageDef {
   /** 1-based stage number; also the i18n key suffix: stage.<n>. */
@@ -30,7 +30,7 @@ export const STAGES: StageDef[] = [
 ];
 
 /** Stage each skill opens at. */
-export const SKILL_STAGE: Record<StageSkill, number> = { dash: 2, shove: 3, plane: 5 };
+export const SKILL_STAGE: Record<StageSkill, number> = { dash: 2, shove: 3, plane: 5, whip: 6, shield: 7 };
 
 export function stageForLevel(level: number): StageDef {
   let s = STAGES[0];

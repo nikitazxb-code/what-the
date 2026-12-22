@@ -1,4 +1,5 @@
 import { RING } from '../arena/ring';
+import { BALANCE } from '../config/balance';
 import { BEAT } from '../entities/bosses/shkibidon';
 import { Music } from '../audio/Music';
 import { Sfx } from '../audio/Sfx';
@@ -191,9 +192,13 @@ export class Game {
     const r = this.renderer;
     const parts = r.particles;
 
-    b.on('swing', ({ fighter, ram }) => {
+    b.on('swing', ({ fighter, ram, whip }) => {
       this.sfx.swing();
-      if (fighter.kind === 'player') r.swoosh(fighter, fighter.combo === 2);
+      if (whip) {
+        this.sfx.dash();
+        r.whipLash(fighter, BALANCE.whip.extraRange + BALANCE.punch.range);
+        r.addShake(0.12);
+      } else if (fighter.kind === 'player') r.swoosh(fighter, fighter.combo === 2);
       if (ram) this.popAt(t('fx.ram'), fighter.x, fighter.y + 2.1, fighter.z, 'strong');
     });
     b.on('hit', ({ attacker, target, strength, crit }) => {
@@ -291,9 +296,26 @@ export class Game {
       this.hud.bumpCoins();
     });
     b.on('spit', () => this.sfx.spit());
+    b.on('bossLaser', ({ firing }) => {
+      if (!firing) {
+        this.sfx.laserCharge();
+        return;
+      }
+      this.sfx.laserFire();
+      r.addShake(0.3);
+    });
     b.on('spitLand', ({ x, y, z }) => {
       this.sfx.splash();
       parts.burst(x, y + 0.1, z, 18, 0x6fdcee, { speed: 4, up: 5, size: 0.11, life: 0.6 });
+    });
+    b.on('shield', ({ fighter: f, up }) => {
+      if (up) {
+        this.sfx.pop();
+        return;
+      }
+      this.sfx.boing();
+      this.popAt(t('fx.shield'), f.x, f.y + 1.5, f.z, 'slip');
+      parts.burst(f.x, f.y + 0.6, f.z, 16, 0xff9ad5, { speed: 4, up: 2, size: 0.1, life: 0.45 });
     });
     b.on('poke', ({ fighter: f }) => {
       this.popAt(tRandom('fx.poke'), f.x, f.y + 1.4, f.z, 'slip');

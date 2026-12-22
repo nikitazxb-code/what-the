@@ -90,6 +90,9 @@ export class World {
   lastFlushTime = -99;
   /** Seconds the drain stays plugged by a bath plug (flushes count as plain knock-offs). */
   plugT = 0;
+  /** Softness aura (stage 7): bubble up, or seconds until it regrows. */
+  shieldUp = false;
+  shieldCd = 0;
   /** Shkibidon fight state (boss levels only). */
   boss: BossState | null = null;
   spits: Spit[] = [];
@@ -169,6 +172,14 @@ export class World {
       this.updateRing(f);
     }
 
+    if (stageHas(this.player.stage, 'shield') && !this.shieldUp && this.state === 'playing') {
+      this.shieldCd -= dt;
+      if (this.shieldCd <= 0) {
+        this.shieldUp = true;
+        this.bus.emit('shield', { fighter: this.player, up: true });
+      }
+    }
+
     if (this.plugT > 0) {
       this.plugT -= dt;
       if (this.plugT <= 0) {
@@ -203,6 +214,17 @@ export class World {
     if (target.state !== 'active' || target.invuln > 0) return;
     if (this.boss && target === this.boss.f) {
       this.hitBoss(attacker, dmg, baseKb, dir);
+      return;
+    }
+    if (target === this.player && this.shieldUp) {
+      // The softness bubble swallows the hit: a little nudge, no soaking.
+      this.shieldUp = false;
+      this.shieldCd = BALANCE.shield.cooldown;
+      const kb = knockback(baseKb, 0, attacker ? attacker.power : 1, target.softness, target.mass) * BALANCE.shield.kbMul;
+      target.vx += dir.x * kb;
+      target.vz += dir.z * kb;
+      target.hitFlash = 0.1;
+      this.bus.emit('shield', { fighter: target, up: false });
       return;
     }
     target.wetness = Math.min(999, target.wetness + dmg * target.dmgTaken);
@@ -455,7 +477,10 @@ export class World {
       const ram = canShove && (p.dashT > 0 || p.dashCd > D0.cooldown * p.cdMul - P.ramWindow);
       p.combo = ram ? P.comboLen - 1 : p.comboT > 0 ? (p.combo + 1) % len : 0;
       const shove = p.combo === P.comboLen - 1;
-      const range = P.range + p.reach + (shove ? P.shove.range : 0);
+      const whip = shove && stageHas(p.stage, 'whip');
+      const W = BALANCE.whip;
+      const range = P.range + p.reach + (shove ? P.shove.range : 0) + (whip ? W.extraRange : 0);
+      const arc = whip ? W.arcDeg : S.arcDeg;
       this.aimAssist(p, P.assistReach + p.reach);
       const dur = shove ? P.shove.duration : S.duration;
       p.attackCd = (shove ? P.shove.cooldown : S.cooldown) * p.cdMul;
@@ -466,15 +491,15 @@ export class World {
       const step = shove ? P.shove.step : P.step;
       p.vx += fx * step;
       p.vz += fz * step;
-      this.bus.emit('swing', { fighter: p, ram });
+      this.bus.emit('swing', { fighter: p, ram, whip });
       for (const e of this.enemies()) {
-        if (e.state !== 'active' || !inArc(p, e, range, S.arcDeg)) continue;
+        if (e.state !== 'active' || !inArc(p, e, range, arc)) continue;
         const d = dirTo(p, e);
         const bx = d.x + fx;
         const bz = d.z + fz;
         const bl = Math.hypot(bx, bz) || 1;
         const dmg = shove ? S.dmg * P.shove.dmgMul : S.dmg;
-        const kb = shove ? S.baseKb * P.shove.kbMul : S.baseKb;
+        const kb = (shove ? S.baseKb * P.shove.kbMul : S.baseKb) * (whip ? W.kbMul : 1);
         this.hit(p, e, dmg, kb, { x: bx / bl, z: bz / bl });
       }
     }

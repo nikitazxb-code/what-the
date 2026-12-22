@@ -4,7 +4,8 @@ import { distance, wrapAngle } from '../../combat/combat';
 import type { Fighter } from '../fighter';
 import type { World } from '../../core/World';
 
-export type BossPhase = 'chase' | 'windup' | 'ram' | 'spit' | 'wobble';
+export type BossPhase = 'chase' | 'windup' | 'ram' | 'spit' | 'laser' | 'wobble';
+export type BossAttack = 'ram' | 'spit' | 'laser';
 
 /** Everything the boss fight keeps besides the boss fighter itself. */
 export interface BossState {
@@ -21,7 +22,12 @@ export interface BossState {
   sinceHit: number;
   ramDir: 1 | -1;
   spitsLeft: number;
-  nextAttack: 'ram' | 'spit';
+  /** Index into the version's attack order. */
+  attackIdx: number;
+  /** Laser: unit aim direction (locked when charging starts) and whether the beam is on. */
+  laserX: number;
+  laserZ: number;
+  laserOn: boolean;
   /** Fighters already hit by the current ram. */
   rammed: Set<number>;
   minionT: number;
@@ -46,13 +52,20 @@ export function createBossState(f: Fighter, version: number): BossState {
     sinceHit: 99,
     ramDir: 1,
     spitsLeft: 0,
-    nextAttack: 'spit',
+    attackIdx: 0,
+    laserX: 1,
+    laserZ: 0,
+    laserOn: false,
     rammed: new Set(),
     minionT: BOSS.minions.every,
     beat: 0,
     beatT: 0,
     flushed: false,
   };
+}
+
+export function attackOrder(version: number): readonly BossAttack[] {
+  return version >= BOSS.laser.fromVersion ? BOSS.attacks.v2 : BOSS.attacks.v1;
 }
 
 export function setBossPhase(b: BossState, phase: BossPhase): void {
@@ -64,6 +77,7 @@ export function setBossPhase(b: BossState, phase: BossPhase): void {
 /** Stability broken: the boss gets dizzy and light, ready to be shoved into the bowl. */
 export function startWobble(w: World, b: BossState): void {
   b.stability = 0;
+  b.laserOn = false;
   setBossPhase(b, 'wobble');
   b.f.mass = BOSS.wobble.mass;
   b.f.wetness = BOSS.wobble.wetness;
@@ -76,7 +90,7 @@ export function recover(b: BossState): void {
   b.stability = Math.max(b.stability, b.maxStability * BOSS.stability.refill);
   b.f.mass = BOSS.body.mass;
   b.f.wetness = 0;
-  b.nextAttack = 'ram';
+  b.laserOn = false;
   setBossPhase(b, 'chase');
 }
 
@@ -117,15 +131,27 @@ export function updateBoss(w: World, b: BossState, dt: number, onBeat: boolean):
         f.facing = Math.atan2(p.z - f.z, p.x - f.x);
       }
       if (b.phaseBeats >= BOSS.chaseBeats) {
-        if (b.nextAttack === 'ram') {
+        const order = attackOrder(b.version);
+        const next = order[b.attackIdx % order.length];
+        b.attackIdx++;
+        if (next === 'ram') {
           b.ramDir = along as 1 | -1;
           setBossPhase(b, 'windup');
           w.bus.emit('bossWindup', { fighter: f });
+        } else if (next === 'laser') {
+          const dx = p.x - f.x;
+          const dz = p.z - f.z;
+          const l = Math.hypot(dx, dz) || 1;
+          b.laserX = dx / l;
+          b.laserZ = dz / l;
+          b.laserOn = false;
+          b.rammed.clear();
+          setBossPhase(b, 'laser');
+          w.bus.emit('bossLaser', { fighter: f, firing: false });
         } else {
           b.spitsLeft = BOSS.spit.count;
           setBossPhase(b, 'spit');
         }
-        b.nextAttack = b.nextAttack === 'ram' ? 'spit' : 'ram';
       }
       return;
     }
@@ -157,6 +183,39 @@ export function updateBoss(w: World, b: BossState, dt: number, onBeat: boolean):
       if (b.phaseBeats >= BOSS.ram.beats) setBossPhase(b, 'chase');
       return;
     }
+    case 'laser': {
+      const L = BOSS.laser;
+      f.facing = Math.atan2(b.laserZ, b.laserX);
+      if (!b.laserOn && b.phaseBeats >= L.windupBeats) {
+        b.laserOn = true;
+        w.bus.emit('bossLaser', { fighter: f, firing: true });
+      }
+      if (b.laserOn) {
+        for (const o of w.fighters) {
+          if (o === f || o.state !== 'active' || b.rammed.has(o.id)) continue;
+          if (!onBeam(f, b, o)) continue;
+          b.rammed.add(o.id);
+          // Pushed sideways off the beam.
+          const along2 = (o.x - f.x) * b.laserX + (o.z - f.z) * b.laserZ;
+          let sx = o.x - (f.x + b.laserX * along2);
+          let sz = o.z - (f.z + b.laserZ * along2);
+          const sl = Math.hypot(sx, sz);
+          if (sl < 1e-3) {
+            sx = -b.laserZ;
+            sz = b.laserX;
+          } else {
+            sx /= sl;
+            sz /= sl;
+          }
+          w.hit(f, o, L.dmg, L.kb, { x: sx * 0.7 + b.laserX * 0.3, z: sz * 0.7 + b.laserZ * 0.3 });
+        }
+      }
+      if (b.phaseBeats >= L.windupBeats + L.fireBeats) {
+        b.laserOn = false;
+        setBossPhase(b, 'chase');
+      }
+      return;
+    }
     case 'spit': {
       if (p.state === 'active') f.facing = Math.atan2(p.z - f.z, p.x - f.x);
       if (onBeat && b.spitsLeft > 0) {
@@ -167,6 +226,16 @@ export function updateBoss(w: World, b: BossState, dt: number, onBeat: boolean):
       return;
     }
   }
+}
+
+/** Is the fighter standing on the laser beam (a segment from the boss along its aim)? */
+export function onBeam(f: Fighter, b: BossState, o: Fighter): boolean {
+  const dx = o.x - f.x;
+  const dz = o.z - f.z;
+  const along = dx * b.laserX + dz * b.laserZ;
+  if (along < 0 || along > BOSS.laser.length) return false;
+  const side = Math.abs(dx * b.laserZ - dz * b.laserX);
+  return side < BOSS.laser.width / 2 + o.radius;
 }
 
 /** Steer toward a direction, pulled back toward the middle of the walkway. */

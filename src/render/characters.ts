@@ -642,7 +642,7 @@ export function buildPlug(): CharParts {
  * singing head popping out of the bowl, a single curl of hair and a plunger microphone.
  * body.userData.head / .mouth are animated by the renderer to the beat.
  */
-export function buildShkibidon(): CharParts {
+export function buildShkibidon(version = 1): CharParts {
   const body = new THREE.Group();
   const porcelain = toon(0xffffff);
   const base = outlined(new THREE.CylinderGeometry(0.3, 0.38, 0.35, 18), porcelain, 0.025);
@@ -692,6 +692,20 @@ export function buildShkibidon(): CharParts {
   mouthG.add(tongue);
   mouthG.scale.set(1.3, 0.5, 1);
   head.add(mouthG);
+  if (version >= 2) {
+    // v2 "in Glasses": round shades whose lenses glow red while the laser charges.
+    const lensMat = new THREE.MeshToonMaterial({ color: 0x1d1424, emissive: 0x000000 });
+    for (const x of [-0.18, 0.18]) {
+      const lens = outlined(new THREE.CylinderGeometry(0.17, 0.17, 0.05, 18), lensMat, 0.02);
+      lens.rotation.x = Math.PI / 2;
+      lens.position.set(x, 0.55, 0.47);
+      head.add(lens);
+    }
+    const bridge = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.04, 0.04), new THREE.MeshBasicMaterial({ color: BLACK }));
+    bridge.position.set(0, 0.58, 0.5);
+    head.add(bridge);
+    body.userData.lens = lensMat;
+  }
   body.add(head);
   body.userData.head = head;
   body.userData.mouth = mouthG;

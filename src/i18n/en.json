@@ -150,5 +150,8 @@
   "fx.bossWobble": "FLUSH HIM!",
   "fx.greatFlush": "GREAT FLUSH!",
   "fx.bossBack": "I'M BACK!",
-  "fx.bossHonk": "BEEP-BEEP!"
+  "fx.bossHonk": "BEEP-BEEP!",
+  "skill.whip": "🎀 WHIP",
+  "skill.shield": "🫧 SHIELD",
+  "fx.shield": "POOF!"
 }

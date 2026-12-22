@@ -25,6 +25,13 @@ export const BOSS = {
   chaseBeats: 6,
   ram: { windupBeats: 2, beats: 5, speed: 9.5, dmg: 12, kb: 8.5 },
   spit: { count: 3, flightTime: 0.75, startY: 1.8, gravity: 22, radius: 0.9, dmg: 9, kb: 6.5 },
+  /**
+   * v2+ "in Glasses": lasers. Charges (aim line shown on the floor), then fires a straight beam
+   * that hits everyone on it — enemies too. Step off the line!
+   */
+  laser: { fromVersion: 2, windupBeats: 3, fireBeats: 2, length: 16, width: 0.7, dmg: 14, kb: 9 },
+  /** Attack order after each chase: v1 and v2+. */
+  attacks: { v1: ['spit', 'ram'], v2: ['laser', 'spit', 'laser', 'ram'] },
   /** Helpers keep jumping in so the fight stays busy. */
   minions: { every: 7, max: 3 },
   /** Coins for the great flush (before level scaling) and level reward multiplier. */

@@ -93,6 +93,14 @@ export class Sfx {
     this.tone('sawtooth', 180, 90, 0.5, 0.35);
     this.tone('square', 240, 120, 0.5, 0.15);
   }
+  /** Laser charging whine and the blast. */
+  laserCharge(): void {
+    this.tone('sawtooth', 200, 1400, 1.4, 0.08);
+  }
+  laserFire(): void {
+    this.tone('square', 1200, 300, 0.9, 0.16);
+    this.noise(0.9, 'bandpass', 3000, 800, 0.35, 3);
+  }
   spit(): void {
     this.tone('sine', 300, 900, 0.15, 0.3);
     this.noise(0.12, 'bandpass', 1500, 600, 0.3, 2);

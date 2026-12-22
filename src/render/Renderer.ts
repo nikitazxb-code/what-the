@@ -4,6 +4,7 @@ import { CAMERA } from '../config/camera';
 import { BALANCE } from '../config/balance';
 import { STAGES } from '../entities/player/stages';
 import type { World } from '../core/World';
+import { BOSS } from '../config/bosses';
 import type { BossState } from '../entities/bosses/shkibidon';
 import { BEAT } from '../entities/bosses/shkibidon';
 import type { Fighter } from '../entities/fighter';
@@ -103,6 +104,21 @@ export class GameRenderer {
   private readonly duckViews = new Map<number, DuckView>();
   private readonly markerGeo = new THREE.RingGeometry(0.75, 1, 28);
   private bossState: BossState | null = null;
+  /** Softness aura bubble around the hero (stage 7). */
+  private readonly bubble = new THREE.Mesh(
+    new THREE.SphereGeometry(1, 24, 16),
+    new THREE.MeshToonMaterial({ color: 0xff9ad5, emissive: 0x5a1640, transparent: true, opacity: 0.32, depthWrite: false }),
+  );
+  private bubbleK = 0;
+  /** Boss laser: aim line on the floor while charging, a fat glowing beam while firing. */
+  private readonly laserAim = new THREE.Mesh(
+    new THREE.PlaneGeometry(1, 1),
+    new THREE.MeshBasicMaterial({ color: 0xff2a4a, transparent: true, opacity: 0.5, depthWrite: false }),
+  );
+  private readonly laserBeam = new THREE.Mesh(
+    new THREE.BoxGeometry(1, 1, 1),
+    new THREE.MeshBasicMaterial({ color: 0xff4d6d, transparent: true, opacity: 0.85 }),
+  );
   private readonly spitViews = new Map<number, { blob: THREE.Mesh; marker: THREE.Mesh }>();
   private readonly spitGeo = new THREE.SphereGeometry(0.32, 14, 10);
   private readonly spitMat = new THREE.MeshToonMaterial({ color: 0x3fd0ff, emissive: 0x0a4a66 });
@@ -286,6 +302,25 @@ export class GameRenderer {
     }
   }
 
+  /** Unrolling whip: a ribbon of paper puffs spun all the way around the hero. */
+  whipLash(f: Fighter, reach: number): void {
+    const n = 44;
+    const y = f.y + 0.5 * CAMERA.charScale * f.scale;
+    for (let ring = 0; ring < 2; ring++) {
+      for (let i = 0; i < n; i++) {
+        const a = f.facing + (i / n) * Math.PI * 2;
+        const r = f.radius + reach * (ring ? 0.55 : 0.95);
+        this.particles.burst(f.x + Math.cos(a) * r, y + ring * 0.15, f.z + Math.sin(a) * r, 1, (i + ring) % 2 ? 0xffffff : 0xff4fb8, {
+          speed: 1.5,
+          up: 0.5,
+          size: 0.2,
+          life: 0.45,
+          grav: 0,
+        });
+      }
+    }
+  }
+
   squash(id: number): void {
     const v = this.views.get(id);
     if (v) v.squash = 1;
@@ -339,10 +374,64 @@ export class GameRenderer {
 
     this.syncPlanes(world, alpha);
     this.syncDucks(world);
+    this.syncBubble(world, dt);
+    this.syncLaser(world);
     this.syncSpits(world);
     this.syncHazards(world, dt);
     this.toilet.update(dt, this.time, this.camAz);
     this.particles.update(dt);
+  }
+
+  private syncLaser(world: World): void {
+    if (!this.laserAim.parent) {
+      this.laserAim.rotation.x = -Math.PI / 2;
+      this.scene.add(this.laserAim, this.laserBeam);
+    }
+    const b = world.boss;
+    const on = !!b && b.phase === 'laser' && b.f.state === 'active' && world.event?.kind !== 'dance';
+    this.laserAim.visible = on && !b!.laserOn;
+    this.laserBeam.visible = on && b!.laserOn;
+    const lens = b ? (this.views.get(b.f.id)?.body.userData.lens as THREE.MeshToonMaterial | undefined) : undefined;
+    if (lens) lens.emissive.setRGB(on ? 0.6 + Math.sin(this.time * 30) * 0.4 : 0, 0, on ? 0.1 : 0);
+    if (!on) return;
+    const f = b!.f;
+    const L = BOSS.laser;
+    const ang = Math.atan2(b!.laserZ, b!.laserX);
+    const cx = f.x + (b!.laserX * L.length) / 2;
+    const cz = f.z + (b!.laserZ * L.length) / 2;
+    if (!b!.laserOn) {
+      // Blinking aim line, thin at first and widening as the shot gets closer.
+      const k = Math.min(1, (b!.phaseBeats + b!.beatT / BEAT) / L.windupBeats);
+      this.laserAim.position.set(cx, 0.06, cz);
+      this.laserAim.rotation.z = -ang;
+      this.laserAim.scale.set(L.length, L.width * (0.3 + 0.7 * k), 1);
+      (this.laserAim.material as THREE.MeshBasicMaterial).opacity = 0.35 + 0.3 * Math.abs(Math.sin(this.time * (8 + k * 20)));
+    } else {
+      const y = f.y + 1.9 * CAMERA.charScale * f.scale;
+      const pulse = 1 + Math.sin(this.time * 50) * 0.15;
+      this.laserBeam.position.set(cx, y * 0.6, cz);
+      this.laserBeam.rotation.set(0, -ang, 0);
+      this.laserBeam.scale.set(L.length, L.width * 0.6 * pulse, L.width * pulse);
+      if (Math.random() < 0.6) {
+        const t = Math.random() * L.length;
+        this.particles.burst(f.x + b!.laserX * t, y * 0.6, f.z + b!.laserZ * t, 1, Math.random() < 0.5 ? 0xff4d6d : 0xffe14d, { speed: 2, up: 2, size: 0.09, life: 0.3 });
+      }
+    }
+  }
+
+  private syncBubble(world: World, dt: number): void {
+    if (!this.bubble.parent) this.scene.add(this.bubble);
+    const p = world.player;
+    const want = world.shieldUp && p.state !== 'gone' ? 1 : 0;
+    // Pops instantly, grows back with a wobble.
+    this.bubbleK = want ? Math.min(1, this.bubbleK + dt * 3) : 0;
+    this.bubble.visible = this.bubbleK > 0.01 && p.state !== 'gone';
+    if (!this.bubble.visible) return;
+    const v = this.views.get(p.id);
+    const g = v ? v.group.position : this.tmp.set(p.x, p.y, p.z);
+    const r = (p.radius + 0.35) * (0.6 + 0.4 * this.bubbleK) * (1 + Math.sin(this.time * 6) * 0.04);
+    this.bubble.position.set(g.x, g.y + r * 0.8, g.z);
+    this.bubble.scale.set(r, r * 1.05, r);
   }
 
   private syncSpits(world: World): void {
@@ -496,7 +585,7 @@ export class GameRenderer {
   }
 
   private createView(f: Fighter): CharView {
-    const parts = f.kind === 'player' ? buildPaperHero(STAGES[Math.max(1, Math.min(STAGES.length, f.stage)) - 1].model) : BUILDERS[f.kind]();
+    const parts = f.kind === 'boss' ? buildShkibidon(this.bossState?.version ?? 1) : f.kind === 'player' ? buildPaperHero(STAGES[Math.max(1, Math.min(STAGES.length, f.stage)) - 1].model) : BUILDERS[f.kind]();
     this.scene.add(parts.group);
     const shadow = new THREE.Mesh(this.shadowGeo, this.shadowMat);
     shadow.rotation.x = -Math.PI / 2;
