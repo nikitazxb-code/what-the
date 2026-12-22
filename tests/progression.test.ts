@@ -14,6 +14,8 @@ describe('hero stages', () => {
     expect(stageForLevel(14).n).toBe(4);
     expect(stageForLevel(15).n).toBe(5);
     expect(stageForLevel(999).n).toBe(STAGES.length);
+    // Every evolution looks different.
+    expect(new Set(STAGES.map((s) => s.model)).size).toBe(STAGES.length);
   });
 
   it('open skills in order: dash, shove, plane', () => {

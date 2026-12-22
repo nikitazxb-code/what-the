@@ -2,7 +2,7 @@ import { createAds } from '../ads';
 import type { AdService, RewardedPlacement } from '../ads/AdService';
 import { RING } from '../arena/ring';
 import { BALANCE } from '../config/balance';
-import { BEAT } from '../entities/bosses/shkibidon';
+import { AudioEngine } from '../audio/AudioEngine';
 import { MuteState } from '../audio/MuteState';
 import { Music } from '../audio/Music';
 import { Sfx } from '../audio/Sfx';
@@ -30,12 +30,10 @@ export class Game {
   private world!: World;
   private readonly renderer: GameRenderer;
   private readonly input: Input;
-  private readonly sfx = new Sfx();
-  private readonly music = new Music();
-  private readonly mute = new MuteState((m) => {
-    this.sfx.setMuted(m);
-    this.music.setMuted(m);
-  });
+  private readonly audio = new AudioEngine();
+  private readonly sfx = new Sfx(this.audio);
+  private readonly music = new Music(this.audio);
+  private readonly mute = new MuteState((m) => this.audio.setMuted(m));
   private readonly hud: Hud;
   private readonly screens: Screens;
   private readonly fx: FxText;
@@ -74,11 +72,19 @@ export class Game {
       if (on && this.phase === 'playing') this.pause();
     });
 
+    // Browsers allow sound only after a gesture. From then on the music never stops, except for boss songs.
+    const wake = () => this.audio.init();
+    for (const e of ['pointerup', 'keydown', 'touchend']) window.addEventListener(e, wake);
+    this.music.play();
+    $('screens').addEventListener('click', (e) => {
+      if ((e.target as HTMLElement).closest('button')) this.sfx.click();
+    });
+
     this.newWorld();
     this.showMenu();
 
     window.addEventListener('keydown', (e) => {
-      if (!this.adOpen && (e.code === 'Escape' || e.code === 'KeyP')) {
+      if (!this.adOpen && ((e.code === 'Escape' && platform.escPauses) || e.code === 'KeyP')) {
         if (this.phase === 'playing') this.pause();
         else if (this.phase === 'paused') this.resume();
       }
@@ -95,6 +101,7 @@ export class Game {
   }
 
   private showMenu(): void {
+    this.music.play();
     this.newWorld();
     this.setPhase('menu');
     this.screens.menu(
@@ -151,7 +158,7 @@ export class Game {
     this.save.heroUpAt = Date.now();
     this.store();
     const stage = stageForLevel(this.save.heroLevel).n;
-    this.sfx.init();
+    this.audio.init();
     if (stage > before) {
       this.sfx.fanfare();
       this.screens.evolution(stage, skillsOpenedAt(stage), () => this.showMenu());
@@ -170,7 +177,7 @@ export class Game {
     this.save.stats[id]++;
     this.save.adUps[id] = (this.save.adUps[id] ?? 0) + 1;
     this.store();
-    this.sfx.init();
+    this.audio.init();
     this.sfx.upgrade();
     return true;
   }
@@ -219,13 +226,13 @@ export class Game {
     this.save.coins -= cost;
     this.save.stats[id] = lvl + 1;
     this.store();
-    this.sfx.init();
+    this.audio.init();
     this.sfx.upgrade();
     return true;
   }
 
   private start(): void {
-    this.sfx.init();
+    this.audio.init();
     this.newWorld();
     // Boss fights have their own song (synth, timed to the boss's attacks).
     if (this.world.level.boss) this.music.stop();
@@ -428,7 +435,7 @@ export class Game {
       void f;
     });
     b.on('bossBeat', ({ beat }) => {
-      this.sfx.bossBeat(beat, BEAT);
+      this.sfx.bossBeat(beat);
       if (beat % 4 === 0) r.addPunch(0.015);
     });
     b.on('bossWindup', ({ fighter: f }) => {
@@ -620,6 +627,7 @@ export class Game {
   }
 
   private finish(won: boolean): void {
+    this.music.play();
     this.setPhase('over');
     const w = this.world;
     const n = w.level.id;
@@ -665,7 +673,7 @@ export class Game {
       bonus = earned * (mul - 1);
       this.save.coins += bonus;
       this.store();
-      this.sfx.init();
+      this.audio.init();
       this.sfx.upgrade();
       drawResults();
     };

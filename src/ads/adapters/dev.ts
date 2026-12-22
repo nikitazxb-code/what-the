@@ -1,9 +1,10 @@
 import { t } from '../../i18n';
+import { rich } from '../../ui/icons';
 import type { AdAdapter } from '../AdService';
 
 const SECONDS = 2;
 
-/** Fake ads for local development: an overlay with a countdown; ✕ closes it early (no reward). */
+/** Fake ads for local development: an overlay with a countdown; the X closes it early (no reward). */
 export class DevAdAdapter implements AdAdapter {
   readonly rewardedSupported = true;
 
@@ -23,7 +24,7 @@ export class DevAdAdapter implements AdAdapter {
     return new Promise((resolve) => {
       const el = document.createElement('div');
       el.className = 'dev-ad';
-      el.innerHTML = `<button class="dev-ad-close" aria-label="close">✕</button><div>${t('ad.dev')}</div><b>${SECONDS}</b>`;
+      el.innerHTML = `<button class="dev-ad-close" aria-label="close">X</button><div>${rich(t('ad.dev'))}</div><b>${SECONDS}</b>`;
       this.root.append(el);
       let left = SECONDS;
       const close = (watched: boolean) => {

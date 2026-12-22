@@ -6,6 +6,8 @@ const KEY = 'roll-of-fury-save';
 
 /** Plain web page: browser storage and language; fake ads in development only. */
 export class WebPlatform implements PlatformSDK {
+  readonly escPauses = true;
+
   get language(): string {
     return navigator.language || 'en';
   }

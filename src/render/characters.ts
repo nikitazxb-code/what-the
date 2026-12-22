@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import type { StageDef } from '../entities/player/stages';
 import { outlined, outlinedScaled, toon } from './materials';
 import { buildDuck } from './toilet';
 
@@ -60,7 +61,7 @@ function shoe(color: number): THREE.Mesh {
   return s;
 }
 
-export type PaperModel = 'scrap' | 'piece' | 'sheet' | 'twoSheets' | 'threeSheets';
+export type PaperModel = StageDef['model'];
 
 const PAPER_DEPTH = 0.16;
 const PAPER_FRONT = PAPER_DEPTH / 2 + 0.02;
@@ -122,21 +123,126 @@ function paperSheet(mat: THREE.Material, w: number, h: number, tornTop: boolean,
   return g;
 }
 
-function paperFace(parent: THREE.Object3D, y: number, size = 1): void {
-  const z = PAPER_FRONT;
-  parent.add(eye(-0.11 * size, y + 0.06 * size, z + 0.01, 0.095 * size));
-  parent.add(eye(0.11 * size, y + 0.06 * size, z + 0.01, 0.095 * size));
+/** round: radius of the roll the face sits on (0: a flat sheet). */
+function paperFace(parent: THREE.Object3D, y: number, size = 1, round = 0): void {
+  const zAt = (x: number) => (round ? Math.sqrt(round * round - x * x) + 0.005 : PAPER_FRONT);
+  const z = zAt(0);
+  parent.add(eye(-0.11 * size, y + 0.06 * size, zAt(0.11 * size) + 0.01, 0.095 * size));
+  parent.add(eye(0.11 * size, y + 0.06 * size, zAt(0.11 * size) + 0.01, 0.095 * size));
   parent.add(mouth(y - 0.08 * size, z, true, 0.06 * size));
   const cheekMat = new THREE.MeshBasicMaterial({ color: 0xff9db0 });
   for (const x of [-0.19, 0.19]) {
     const c = new THREE.Mesh(new THREE.CircleGeometry(0.035 * size, 10), cheekMat);
-    c.position.set(x * size, y - 0.06 * size, z - 0.003);
+    c.position.set(x * size, y - 0.06 * size, round ? zAt(x * size) + 0.004 : z - 0.003);
+    if (round) c.rotation.y = Math.asin((x * size) / round);
     parent.add(c);
   }
 }
 
+/** A long strip seen from the side as a wave: flat behind the face, rippling below. z: shift of the layer. */
+function wavyStrip(mat: THREE.Material, w: number, h: number, thick: number, z = 0): THREE.Mesh {
+  const at = (y: number) => {
+    const below = Math.max(0, h * 0.14 - y);
+    return z + 0.11 * Math.min(1, below * 4) * Math.sin(below * 11);
+  };
+  const shape = new THREE.Shape();
+  const n = 28;
+  for (let i = 0; i <= n; i++) {
+    const y = h / 2 - (h * i) / n;
+    if (i) shape.lineTo(-at(y) - thick / 2, y);
+    else shape.moveTo(-at(y) - thick / 2, y);
+  }
+  for (let i = n; i >= 0; i--) {
+    const y = h / 2 - (h * i) / n;
+    shape.lineTo(-at(y) + thick / 2, y);
+  }
+  // Drawn in (-z, y), pushed out along the width.
+  const geo = new THREE.ExtrudeGeometry(shape, { depth: w, bevelEnabled: true, bevelThickness: 0.012, bevelSize: 0.012, bevelSegments: 1 });
+  geo.translate(0, 0, -w / 2);
+  geo.rotateY(Math.PI / 2);
+  return outlined(geo, mat, 0.02);
+}
+
+/** A standing roll: rounded rims, a cardboard core, winding lines on top and a loose torn end behind. */
+function paperRoll(mat: THREE.Material, r: number, h: number, tail = true): THREE.Group {
+  const g = new THREE.Group();
+  const core = r * 0.34;
+  const e = 0.05;
+  const profile = [
+    [0.001, -h / 2],
+    [r - e, -h / 2],
+    [r - e * 0.3, -h / 2 + e * 0.3],
+    [r, -h / 2 + e],
+    [r, h / 2 - e],
+    [r - e * 0.3, h / 2 - e * 0.3],
+    [r - e, h / 2],
+    [core, h / 2],
+  ].map(([x, y]) => new THREE.Vector2(x, y));
+  g.add(outlined(new THREE.LatheGeometry(profile, 28), mat, 0.024));
+  const hole = new THREE.Mesh(new THREE.CircleGeometry(core, 20), new THREE.MeshBasicMaterial({ color: 0x5a3d28 }));
+  hole.rotation.x = -Math.PI / 2;
+  hole.position.y = h / 2 + 0.004;
+  g.add(hole);
+  const ring = outlined(new THREE.TorusGeometry(core, 0.028, 8, 24), toon(0xc99a6b), 0.012);
+  ring.rotation.x = Math.PI / 2;
+  ring.position.y = h / 2 + 0.01;
+  g.add(ring);
+  const lineMat = new THREE.MeshBasicMaterial({ color: 0xd8d0bd });
+  for (const k of [0.55, 0.75]) {
+    const l = new THREE.Mesh(new THREE.TorusGeometry(r * k, 0.007, 4, 28), lineMat);
+    l.rotation.x = Math.PI / 2;
+    l.position.y = h / 2 + 0.002;
+    g.add(l);
+  }
+  if (!tail) return g;
+  const loose = paperSheet(mat, r * 1.25, h * 0.75, false, true, 1);
+  loose.scale.z = 0.35;
+  loose.position.set(0, -h * 0.12, -r - 0.05);
+  loose.rotation.x = 0.28;
+  g.add(loose);
+  return g;
+}
+
+/** A coloured paper band around a roll. */
+function rollBand(r: number, h: number, y: number, color: number): THREE.Mesh {
+  const m = outlined(new THREE.CylinderGeometry(r + 0.012, r + 0.012, h, 28, 1, true), toon(color, { side: THREE.DoubleSide }), 0.01);
+  m.position.y = y;
+  return m;
+}
+
+/** A bow: two loops and a knot. */
+function bow(color: number, size: number): THREE.Group {
+  const g = new THREE.Group();
+  for (const s of [-1, 1]) {
+    const loop = outlined(new THREE.SphereGeometry(0.1 * size, 12, 10), toon(color), 0.014);
+    loop.scale.set(1.25, 0.8, 0.55);
+    loop.position.x = s * 0.12 * size;
+    loop.rotation.z = s * 0.35;
+    g.add(loop);
+  }
+  g.add(outlined(new THREE.SphereGeometry(0.055 * size, 10, 8), toon(color), 0.014));
+  return g;
+}
+
+/** The Emperor's crown, cut out of a gilded cardboard tube. */
+function tubeCrown(r: number): THREE.Group {
+  const g = new THREE.Group();
+  const gold = toon(0xffc21a, { side: THREE.DoubleSide });
+  g.add(outlined(new THREE.CylinderGeometry(r, r * 0.92, 0.14, 24, 1, true), gold, 0.014));
+  for (let i = 0; i < 6; i++) {
+    const a = (i / 6) * Math.PI * 2;
+    const spike = outlined(new THREE.ConeGeometry(r * 0.36, 0.2, 4), gold, 0.014);
+    spike.position.set(Math.sin(a) * r, 0.15, Math.cos(a) * r);
+    g.add(spike);
+    const gem = outlined(new THREE.SphereGeometry(0.035, 8, 6), toon(i % 2 ? 0x19c8e8 : 0xff3d6e), 0.01);
+    gem.position.set(Math.sin(a) * (r + 0.01), 0, Math.cos(a) * (r + 0.01));
+    g.add(gem);
+  }
+  return g;
+}
+
 /**
- * The hero at an evolution stage (ТЗ 3.1): from a torn scrap to a strip of three perforated sheets.
+ * The hero at an evolution stage (ТЗ 3.1): from a torn scrap to the Roll Emperor.
  * Big eyes, tiny legs, white gloves.
  */
 export function buildPaperHero(model: PaperModel = 'piece'): CharParts {
@@ -200,6 +306,74 @@ export function buildPaperHero(model: PaperModel = 'piece'): CharParts {
       paperFace(body, sh, 1);
       break;
     }
+    case 'ribbon': {
+      w = 0.46;
+      h = 1.34;
+      body.add(wavyStrip(paperMat, w, h, PAPER_DEPTH));
+      paperFace(body, h / 2 - 0.27, 1);
+      break;
+    }
+    case 'premiumRibbon': {
+      // Three plies, three colours, and a bow: premium.
+      w = 0.5;
+      h = 1.36;
+      const ply = 0.075;
+      body.add(wavyStrip(toon(0x9fe3ff), w, h, ply, -ply - 0.01));
+      body.add(wavyStrip(toon(0xffb3d1), w, h, ply, -0.005));
+      body.add(wavyStrip(paperMat, w, h, ply, ply));
+      const face = new THREE.Group();
+      face.position.z = ply * 1.5 - PAPER_DEPTH / 2;
+      paperFace(face, h / 2 - 0.29, 1.05);
+      body.add(face);
+      const b = bow(0xff5fa2, 1.15);
+      b.position.set(0.13, h / 2 + 0.05, 0.05);
+      b.rotation.z = -0.25;
+      body.add(b);
+      break;
+    }
+    case 'halfRoll':
+      w = 0.72;
+      h = 0.56;
+      body.add(paperRoll(paperMat, w / 2, h));
+      paperFace(body, 0, 1.15, w / 2);
+      break;
+    case 'roll':
+      w = 0.78;
+      h = 0.86;
+      body.add(paperRoll(paperMat, w / 2, h));
+      body.add(rollBand(w / 2, 0.1, -h * 0.3, 0x7fd8ff));
+      paperFace(body, 0.12, 1.25, w / 2);
+      break;
+    case 'megaRoll':
+      // Family size: wide, two bands.
+      w = 1.02;
+      h = 0.92;
+      body.add(paperRoll(paperMat, w / 2, h));
+      body.add(rollBand(w / 2, 0.2, -h * 0.28, 0xff5b6e));
+      body.add(rollBand(w / 2 + 0.004, 0.05, -h * 0.28, 0xffe14d));
+      paperFace(body, 0.16, 1.45, w / 2);
+      break;
+    case 'emperor': {
+      w = 0.96;
+      h = 0.98;
+      // No loose end: it would poke through the cape.
+      body.add(paperRoll(paperMat, w / 2, h, false));
+      body.add(rollBand(w / 2, 0.09, -h * 0.36, 0xffc21a));
+      paperFace(body, 0.1, 1.4, w / 2);
+      const crown = tubeCrown(0.26);
+      crown.position.y = h / 2 + 0.09;
+      body.add(crown);
+      // The cape: hangs from the top rim and flares out behind.
+      const cape = outlined(new THREE.CylinderGeometry(w / 2 + 0.03, w / 2 + 0.2, h * 0.92, 20, 1, true, Math.PI * 0.62, Math.PI * 0.76), toon(0xd6263f, { side: THREE.DoubleSide }), 0.016);
+      cape.position.y = -0.02;
+      body.add(cape);
+      const fur = outlined(new THREE.TorusGeometry(w / 2 + 0.03, 0.055, 8, 20, Math.PI * 0.8), toon(0xffffff), 0.014);
+      fur.rotation.x = Math.PI / 2;
+      fur.rotation.z = Math.PI * 1.1;
+      fur.position.y = h * 0.42;
+      body.add(fur);
+      break;
+    }
   }
 
   const bodyY = legH + h / 2;
@@ -207,7 +381,8 @@ export function buildPaperHero(model: PaperModel = 'piece'): CharParts {
   group.add(body);
 
   // Arms come out of the sides at "chest" height (for tall strips: the top sheet).
-  const armY = model === 'threeSheets' ? bodyY + h * 0.2 : bodyY - 0.02;
+  const tall = model === 'threeSheets' || model === 'ribbon' || model === 'premiumRibbon';
+  const armY = tall ? bodyY + h * 0.2 : bodyY - 0.02;
   const armL = limb(0.24, glove());
   armL.position.set(-w / 2 - 0.01, armY, 0);
   armL.rotation.z = -0.35;
@@ -222,7 +397,7 @@ export function buildPaperHero(model: PaperModel = 'piece'): CharParts {
   legR.position.set(0.11, legH, 0);
   group.add(legL, legR);
 
-  return { group, body, armL, armR, legL, legR, flashMats: [paperMat], bodyY, labelY: bodyY + h / 2 + 0.25 };
+  return { group, body, armL, armR, legL, legR, flashMats: [paperMat], bodyY, labelY: bodyY + h / 2 + (model === 'emperor' ? 0.55 : 0.25) };
 }
 
 /** Taper a tube's rings so it gets thin at both ends. */

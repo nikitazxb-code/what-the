@@ -2,6 +2,7 @@ import { BALANCE } from '../config/balance';
 import type { World } from '../core/World';
 import { hasSpeakers } from '../entities/bosses/speakers';
 import { t } from '../i18n';
+import { icon, rich } from './icons';
 import { stageHas } from '../entities/player/stages';
 
 export class Hud {
@@ -17,6 +18,7 @@ export class Hud {
   private bossFill: HTMLElement;
   private abilityCd = -1;
   private bossIcon: HTMLElement;
+  private bossLocked = false;
   private ultCharge = -1;
   private last = '';
   /** Coins already in the bank before this level. */
@@ -30,13 +32,13 @@ export class Hud {
         <div class="hud-coins"><span class="coin-icon"></span><span class="coin-val">0</span></div>
       </div>
       <div class="hud-bottom">
-        <div class="hud-wet"><div class="wet-val">0%</div><div class="wet-label">💧</div><div class="hud-lives"></div></div>
+        <div class="hud-wet"><div class="wet-val">0%</div><div class="wet-label">${icon('drop')}</div><div class="hud-lives"></div></div>
       </div>
       <div class="hud-combo"></div>
       <div class="hud-plug"></div>
-      <div class="hud-boss"><span class="boss-icon">🚽</span><div class="boss-track"><div class="boss-fill"></div></div></div>
-      <div class="hud-ult">${t('btn.ult')}<span class="key">${t('key.space')}</span></div>
-      <div class="hud-ability">${t('btn.ability')}<span class="key">L</span></div>`;
+      <div class="hud-boss"><span class="boss-icon">${icon('toilet')}</span><div class="boss-track"><div class="boss-fill"></div></div></div>
+      <div class="hud-ult">${rich(t('btn.ult'))}<span class="key">${t('key.space')}</span></div>
+      <div class="hud-ability">${rich(t('btn.ability'))}<span class="key">L</span></div>`;
     this.wave = root.querySelector('.hud-wave')!;
     this.enemies = root.querySelector('.hud-enemies')!;
     this.coins = root.querySelector('.coin-val')!;
@@ -99,8 +101,8 @@ export class Hud {
       // Speakers up: the bar is locked, break them first.
       const locked = hasSpeakers(w);
       this.boss.classList.toggle('locked', locked);
-      const icon = locked ? '🔊' : '🚽';
-      if (this.bossIcon.textContent !== icon) this.bossIcon.textContent = icon;
+      if (locked !== this.bossLocked) this.bossIcon.innerHTML = icon(locked ? 'speaker' : 'toilet');
+      this.bossLocked = locked;
     }
     const pct = Math.round(w.player.wetness);
     const comboOn = w.combo > 1 && w.time - w.lastFlushTime < BALANCE.reward.comboWindow;
@@ -109,15 +111,15 @@ export class Hud {
     if (key === this.last) return;
     this.last = key;
     const king = w.level.type === 'king';
-    this.wave.textContent = king ? t('hud.timer', { n: Math.ceil(w.surviveT) }) : t('hud.wave', { n: Math.max(1, w.waveIndex + 1), total: w.totalWaves });
+    this.wave.innerHTML = rich(king ? t('hud.timer', { n: Math.ceil(w.surviveT) }) : t('hud.wave', { n: Math.max(1, w.waveIndex + 1), total: w.totalWaves }));
     // Only-flushes level: the whirlpool icon says where they have to go.
-    this.enemies.textContent = king ? '' : t(w.level.type === 'flushOnly' ? 'hud.toFlush' : 'hud.enemies', { n: w.enemiesLeft }) + (w.chaosRule ? ` ${t(`chaosIcon.${w.chaosRule}`)}` : '');
+    this.enemies.innerHTML = king ? '' : rich(t(w.level.type === 'flushOnly' ? 'hud.toFlush' : 'hud.enemies', { n: w.enemiesLeft }) + (w.chaosRule ? ` ${t(`chaosIcon.${w.chaosRule}`)}` : ''));
     this.coins.textContent = String(this.bank + w.coins);
     this.wet.textContent = `${pct}%`;
     this.wet.style.color = `hsl(${Math.max(0, 50 - pct * 0.5)}, 95%, 55%)`;
     this.lives.innerHTML = Array.from({ length: BALANCE.player.lives }, (_, i) => `<span class="life ${i < w.lives ? '' : 'lost'}"></span>`).join('');
     // Plugged drain: the plug icon and the seconds left, no words.
-    this.plug.textContent = plugS > 0 ? `🚫🌀 ${plugS}` : '';
+    this.plug.innerHTML = plugS > 0 ? `${icon('plugged')} ${plugS}` : '';
     this.combo.textContent = comboOn ? t('hud.combo', { n: w.combo }) : '';
   }
 }

@@ -1,4 +1,5 @@
 import { t } from '../i18n';
+import { rich } from '../ui/icons';
 
 export interface FrameInput {
   /** Screen-space stick: x right, y up, length 0..1. */
@@ -55,8 +56,8 @@ export class Input {
       <div class="joy-zone"></div>
       <div class="joy-base"><div class="joy-knob"></div></div>
       <button class="tbtn tbtn-dash">${t('btn.dash')}</button>
-      <button class="tbtn tbtn-ability">${t('btn.ability')}</button>
-      <button class="tbtn tbtn-ult">${t('btn.ult')}</button>
+      <button class="tbtn tbtn-ability">${rich(t('btn.ability'))}</button>
+      <button class="tbtn tbtn-ult">${rich(t('btn.ult'))}</button>
       <button class="tbtn tbtn-attack">${t('btn.attack')}</button>`;
     this.base = touchRoot.querySelector('.joy-base')!;
     this.knob = touchRoot.querySelector('.joy-knob')!;

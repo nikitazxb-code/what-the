@@ -5,6 +5,8 @@ export type LevelEvent = 'level_started' | 'level_completed' | 'level_failed';
 /** Where the game runs: saves, language, sound and pause rules, ads. The game never talks to an SDK directly. */
 export interface PlatformSDK {
   readonly language: string;
+  /** May Esc pause the game? Some sites keep that key for themselves (P always works). */
+  readonly escPauses: boolean;
   /** Saved text (or an already parsed object), null if there is none. */
   load(): Promise<unknown>;
   save(json: string): void;

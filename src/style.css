@@ -208,7 +208,7 @@ body { font-family: 'Trebuchet MS', 'Arial Rounded MT Bold', 'Segoe UI', system-
 .banner.boss { white-space: normal; text-align: center; width: 94vw; line-height: 1; }
 .hud-boss.locked .boss-fill { background: #9aa6c8; }
 
-/* ---------- Ads: rewarded buttons stand out, always with the 📺 icon ---------- */
+/* ---------- Ads: rewarded buttons stand out, always with the TV icon and the word "ad" ---------- */
 .ad-btn { display: flex; align-items: center; justify-content: center; gap: 8px; margin: 14px auto 0; min-height: 64px; padding: 8px 26px; font-family: inherit; font-size: 26px; font-weight: 900; color: #fff; text-shadow: 0 2px 0 #1d1424; background: linear-gradient(180deg, #ffb02e, #ff5fa2); border: 5px solid #1d1424; border-radius: 20px; box-shadow: 0 7px 0 #1d1424; cursor: pointer; animation: pulse 0.9s ease-in-out infinite; }
 .ad-btn:active { transform: translateY(5px); box-shadow: 0 2px 0 #1d1424; animation: none; }
 .ad-btn.small { margin: 0; min-width: 64px; padding: 4px; font-size: 20px; border-width: 3px; border-radius: 14px; box-shadow: 0 4px 0 #1d1424; gap: 2px; }
@@ -235,3 +235,16 @@ body { font-family: 'Trebuchet MS', 'Arial Rounded MT Bold', 'Segoe UI', system-
 .sound-btn .cross, .sound-btn.off .waves { display: none; }
 .sound-btn.off { background: #e3dccd; }
 .sound-btn.off .cross { display: inline; stroke: #ff3d6e; }
+
+/* Own icons (ui/icons.ts) follow the text size */
+.ico { display: inline-block; width: 1.2em; height: 1.2em; vertical-align: -0.24em; overflow: visible; }
+.ad-btn .ico { flex: none; }
+.ad-btn small { display: block; font-size: 12px; letter-spacing: 0.5px; line-height: 1.1; }
+.ad-btn > span { line-height: 1.05; }
+.ad-btn > .ico { width: 1.5em; height: 1.5em; }
+.ad-btn.small { flex-direction: column; gap: 0; }
+.ad-btn.small small { font-size: 9px; }
+.ad-btn.small > .ico { width: 1.2em; height: 1.2em; }
+.star { --star: #d8cdb6; }
+.star.on { --star: #ffd23f; }
+.hint .ico { width: 1.4em; height: 1.4em; vertical-align: -0.32em; }

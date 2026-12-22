@@ -31,6 +31,8 @@ export interface Bridge {
 
 /** Playgama Bridge: one SDK for many game sites. Create it with init(). */
 export class PlaygamaPlatform implements PlatformSDK {
+  readonly escPauses = false;
+
   constructor(private readonly bridge: Bridge) {}
 
   /** Nothing of the Bridge may be used before this is done. */
