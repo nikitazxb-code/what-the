@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { outlined, outlinedScaled, toon } from './materials';
+import { buildDuck } from './toilet';
 
 export interface CharParts {
   group: THREE.Group;
@@ -662,6 +663,18 @@ export function buildSpeaker(): CharParts {
   }
   body.userData.cones = cones;
   return rig(body, { bodyY: 0.16, armY: 0.65, armX: 0.44, armLen: 0.22, legX: 0.2, legH: 0.16, shoe: 0xffe14d, flashMats: [shell], labelY: 1.6 });
+}
+
+/** Rubber duck to protect: the bath toy on two orange feet. */
+export function buildDuckling(): CharParts {
+  const body = new THREE.Group();
+  const duck = buildDuck();
+  // The toy looks along +x, characters look along +z.
+  duck.rotation.y = -Math.PI / 2;
+  duck.position.y = 0.36;
+  body.add(duck);
+  const skin = (duck.children[0] as THREE.Mesh).material as THREE.MeshToonMaterial;
+  return rig(body, { bodyY: 0.1, armY: 0.5, armX: 0.46, armLen: 0.14, legX: 0.18, legH: 0.12, shoe: 0xff8a1f, flashMats: [skin], labelY: 1.35 });
 }
 
 export function buildShkibidon(version = 1): CharParts {

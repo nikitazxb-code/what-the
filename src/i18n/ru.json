@@ -174,5 +174,18 @@
   "fx.blocked": "ДЗЫНЬ!",
   "fx.bossOpen": "БЕЙ ЕГО!",
   "boss.name2": "ШКИБИДОН В ОЧКАХ!",
-  "boss.name3": "ШКИБИДОН-ДИДЖЕЙ!"
+  "boss.name3": "ШКИБИДОН-ДИДЖЕЙ!",
+  "typeIcon.guardDuck": "🦆",
+  "typeIcon.chaos": "🎲",
+  "chaosIcon.lowGravity": "🎈",
+  "chaosIcon.bananas": "🍌",
+  "chaosIcon.giantHero": "🦖",
+  "chaosIcon.tinyFoes": "🐜",
+  "type.guardDuck": "🦆 ЗАЩИТИ УТОЧКУ!",
+  "type.chaos": "🎲 ХАОС!",
+  "fx.duckLost": "УТОЧКА!!!",
+  "chaos.lowGravity": "🎈 ГРАВИТАЦИЯ ВВЕРХ!",
+  "chaos.bananas": "🍌 ВСЕ — БАНАНЫ!",
+  "chaos.giantHero": "🦖 ТЫ ОГРОМНЫЙ!",
+  "chaos.tinyFoes": "🐜 ВСЕ — МЕЛЮЗГА!"
 }

@@ -171,5 +171,18 @@
   "fx.blocked": "CLANG!",
   "fx.bossOpen": "GET HIM!",
   "boss.name2": "SHKIBIDON IN GLASSES!",
-  "boss.name3": "DJ SHKIBIDON!"
+  "boss.name3": "DJ SHKIBIDON!",
+  "typeIcon.guardDuck": "🦆",
+  "typeIcon.chaos": "🎲",
+  "chaosIcon.lowGravity": "🎈",
+  "chaosIcon.bananas": "🍌",
+  "chaosIcon.giantHero": "🦖",
+  "chaosIcon.tinyFoes": "🐜",
+  "type.guardDuck": "🦆 SAVE THE DUCK!",
+  "type.chaos": "🎲 CHAOS!",
+  "fx.duckLost": "THE DUCK!!!",
+  "chaos.lowGravity": "🎈 GRAVITY UP!",
+  "chaos.bananas": "🍌 ALL BANANAS!",
+  "chaos.giantHero": "🦖 YOU ARE HUGE!",
+  "chaos.tinyFoes": "🐜 TINY FOES!"
 }

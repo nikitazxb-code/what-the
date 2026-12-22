@@ -7,11 +7,12 @@ import { createFighter, setState, type EnemyKind, type Fighter } from '../entiti
 import { updateEnemy } from '../entities/enemies/chaser';
 import { BEAT, createBossState, recover, startWobble, updateBoss, type BossState } from '../entities/bosses/shkibidon';
 import { hasSpeakers, breakSpeakers, hitSpeaker, updateSpeakers } from '../entities/bosses/speakers';
+import { applyRule, updateChaos } from '../levels/chaos';
 import { levelScale, randomKind, type LevelDef, type SpawnDef } from '../levels/levels';
 import type { PlayerStats } from '../progression/stats';
 import { STAGES, stageBody, stageHas } from '../entities/player/stages';
 import type { EventBus } from './EventBus';
-import type { ArenaEventKind, GameEvents, Peel, Plane, Spit } from './events';
+import type { ArenaEventKind, ChaosRule, GameEvents, Peel, Plane, Spit } from './events';
 
 export interface SimInput {
   /** Desired move direction in world XZ, length 0..1. */
@@ -101,6 +102,11 @@ export class World {
   ultT = 0;
   /** King of the Rim: seconds left to survive (0 on other levels). */
   surviveT = 0;
+  /** Rubber duck to protect (guardDuck levels only). */
+  duckling: Fighter | null = null;
+  /** Chaos level: the rule in force and seconds until the next one. */
+  chaosRule: ChaosRule | null = null;
+  chaosT: number = BALANCE.levelTypes.chaos.first;
   /** Shkibidon fight state (boss levels only). */
   boss: BossState | null = null;
   spits: Spit[] = [];
@@ -152,6 +158,7 @@ export class World {
     this.player.facing = Math.PI / 2;
     this.fighters.push(this.player);
     this.updateRing(this.player);
+    if (level.type === 'guardDuck') this.placeDuckling();
   }
 
   get totalWaves(): number {
@@ -202,8 +209,10 @@ export class World {
     this.updateUlt(dt, !!input.ult);
 
     this.updateBossFight(dt);
+    if (this.level.type === 'chaos') updateChaos(this, dt);
+    this.updateDuckling(dt);
     for (const f of this.fighters) {
-      if (f.kind !== 'player' && f.kind !== 'boss' && f.kind !== 'speaker' && f.state === 'active') updateEnemy(this, f, dt);
+      if (isEnemy(f) && f.state === 'active') updateEnemy(this, f, dt);
     }
     this.updateDashHits();
     for (const f of this.fighters) this.integrate(f, dt);
@@ -222,6 +231,8 @@ export class World {
 
   hit(attacker: Fighter | null, target: Fighter, dmg: number, baseKb: number, dir: { x: number; z: number }): void {
     if (target.state !== 'active' || target.invuln > 0) return;
+    // The hero and the arena never hurt the duck, only enemies do.
+    if (target.kind === 'duckling' && (!attacker || attacker === this.player)) return;
     if (target.kind === 'speaker') {
       hitSpeaker(this, attacker, target, dir);
       return;
@@ -391,9 +402,8 @@ export class World {
   spawnEnemy(spawn: SpawnDef | EnemyKind, opts: { angle?: number; instant?: boolean; style?: SpawnStyle } = {}): Fighter {
     const { kind, giant = false } = typeof spawn === 'string' ? { kind: spawn } : spawn;
     const f = createFighter(kind, this.nameFor(kind, giant), giant);
-    f.power *= this.scale.power;
-    f.softness *= this.scale.softness;
-    f.speed *= this.scale.speed;
+    this.scaleEnemy(f);
+    if (this.chaosRule) applyRule(this, f, this.chaosRule);
     let angle = opts.angle ?? 0;
     if (opts.angle === undefined) {
       for (let i = 0; i < 10; i++) {
@@ -440,6 +450,22 @@ export class World {
     return f;
   }
 
+  /** Turn an enemy into another kind on the spot, keeping its place, motion and wetness. */
+  transform(f: Fighter, kind: EnemyKind): void {
+    const s = createFighter(kind, this.nameFor(kind, f.giant), f.giant);
+    this.scaleEnemy(s);
+    Object.assign(f, { kind, name: s.name, radius: s.radius, mass: s.mass, speed: s.speed, power: s.power, softness: s.softness, windupT: 0 });
+    f.ai.panicT = 0;
+    f.ai.lunging = false;
+  }
+
+  /** Enemy stats grow with the level. */
+  private scaleEnemy(f: Fighter): void {
+    f.power *= this.scale.power;
+    f.softness *= this.scale.softness;
+    f.speed *= this.scale.speed;
+  }
+
   private pickStyle(): SpawnStyle {
     const w = BALANCE.spawn.styles;
     let r = this.rng() * (w.water + w.sky + w.floor);
@@ -450,8 +476,40 @@ export class World {
 
   aliveEnemies(): number {
     let n = 0;
-    for (const f of this.fighters) if (f.kind !== 'player' && f.kind !== 'speaker' && f.state !== 'gone') n++;
+    for (const f of this.fighters) if (f.kind !== 'player' && f.kind !== 'speaker' && f.kind !== 'duckling' && f.state !== 'gone') n++;
     return n;
+  }
+
+  // ---------- rubber duck ----------
+
+  private placeDuckling(): void {
+    const G = BALANCE.levelTypes.guardDuck;
+    const f = createFighter('duckling', 'duckling');
+    f.softness *= this.scale.power;
+    const at = ringPoint(G.angle);
+    f.x = f.px = at.x;
+    f.z = f.pz = at.z;
+    f.facing = Math.atan2(at.z, at.x);
+    this.updateRing(f);
+    this.fighters.push(f);
+    this.duckling = f;
+  }
+
+  /** Waddles back to the middle of the walkway and slowly dries. */
+  private updateDuckling(dt: number): void {
+    const f = this.duckling;
+    if (!f || f.state !== 'active') return;
+    f.wetness = Math.max(0, f.wetness - BALANCE.levelTypes.guardDuck.dry * dt);
+    const k = f.stun > 0 || Math.abs(f.rd) < 0.15 ? 0 : -Math.sign(f.rd) * f.speed;
+    f.wx = f.rnx * k;
+    f.wz = f.rnz * k;
+  }
+
+  /** Who this enemy is after: the hero, or the duck when there is one and the hero isn't in the way. */
+  targetOf(f: Fighter): Fighter {
+    const d = this.duckling;
+    if (!d || d.state !== 'active') return this.player;
+    return this.player.state === 'active' && distance(f, this.player) < BALANCE.levelTypes.guardDuck.distract ? this.player : d;
   }
 
   // ---------- ultimate ----------
@@ -500,7 +558,7 @@ export class World {
 
   /** Is the whirlpool of the ultimate dragging this fighter? */
   private ultPulls(f: Fighter): boolean {
-    if (this.ultT <= 0 || f === this.player) return false;
+    if (this.ultT <= 0 || f === this.player || f === this.duckling) return false;
     return f.kind !== 'boss' || this.boss?.phase === 'wobble';
   }
 
@@ -714,8 +772,9 @@ export class World {
     if (best) p.facing = Math.atan2(best.z - p.z, best.x - p.x);
   }
 
+  /** Everyone the hero fights, the boss and its speakers included. */
   *enemies(): Iterable<Fighter> {
-    for (const f of this.fighters) if (f.kind !== 'player') yield f;
+    for (const f of this.fighters) if (f.kind !== 'player' && f.kind !== 'duckling') yield f;
   }
 
   // ---------- physics ----------
@@ -780,7 +839,7 @@ export class World {
           f.vx += f.rnx * a;
           f.vz += f.rnz * a;
         }
-        if (ev === 'autoFlush' && f.rd < RING.halfWidth * 0.6 && f.kind !== 'boss') {
+        if (ev === 'autoFlush' && f.rd < RING.halfWidth * 0.6 && f.kind !== 'boss' && f.kind !== 'duckling') {
           // The flush sucks everyone on the inner half toward the bowl.
           const pull = BALANCE.events.autoFlush.pull * (0.6 + (RING.halfWidth - f.rd) / (RING.halfWidth * 2)) * dt;
           f.vx -= f.rnx * pull;
@@ -820,7 +879,7 @@ export class World {
         }
         f.x += f.vx * dt;
         f.z += f.vz * dt;
-        f.vy -= g * dt;
+        f.vy -= (this.chaosRule === 'lowGravity' ? g * BALANCE.levelTypes.chaos.lowGravity.mul : g) * dt;
         f.hop += f.vy * dt;
         if (f.hop <= 0) {
           f.hop = 0;
@@ -919,7 +978,7 @@ export class World {
     const S = BALANCE.spawn;
     const R = S.stompRadius * f.scale;
     for (const o of this.fighters) {
-      if (o === f || o.state !== 'active') continue;
+      if (o === f || o.state !== 'active' || o === this.duckling) continue;
       const d = distance(f, o);
       if (d > R + o.radius) continue;
       const dir = dirTo(f, o);
@@ -943,6 +1002,14 @@ export class World {
     f.ai.lunging = false;
     setState(f, 'falling');
     this.bus.emit('fell', { fighter: f, side });
+    if (f === this.duckling) {
+      if (this.state === 'playing') {
+        this.state = 'lost';
+        this.endTimer = 1.2;
+        this.bus.emit('duckLost', { fighter: f });
+      }
+      return;
+    }
     if (f === this.player) {
       if (side === 'out') {
         this.lives--;
@@ -964,6 +1031,7 @@ export class World {
 
   private onSplash(f: Fighter): void {
     this.bus.emit('splash', { x: f.x, z: f.z, big: true });
+    if (f === this.duckling) return;
     if (f === this.player) {
       f.wetness += BALANCE.wet.wetness * f.dmgTaken;
       f.wetSlow = BALANCE.wet.slowDuration + 2;
@@ -1023,6 +1091,10 @@ export class World {
       recover(this.boss);
       setState(f, 'spawning');
       this.bus.emit('bossBack', { fighter: f });
+      return;
+    }
+    if (f === this.duckling) {
+      setState(f, 'gone');
       return;
     }
     if (f !== this.player) {
@@ -1100,7 +1172,7 @@ export class World {
           [a, b, 1],
           [b, a, -1],
         ] as const) {
-          if (s.kind === 'player' || s.kind === 'boss' || s.kind === 'speaker' || !ENEMIES[s.kind].bouncy || s.ai.springCd > 0 || s.stun > 0) continue;
+          if (o.kind === 'duckling' || !isEnemy(s) || !ENEMIES[s.kind].bouncy || s.ai.springCd > 0 || s.stun > 0) continue;
           s.ai.springCd = SP.cooldown;
           const k = SP.kb * (1 + o.wetness / 200);
           o.vx += (nx * sign * k) / o.mass;
@@ -1125,7 +1197,7 @@ export class World {
         continue;
       }
       for (const f of this.fighters) {
-        if (f.state !== 'active' || f.hop > 0.15) continue;
+        if (f.state !== 'active' || f.hop > 0.15 || f === this.duckling) continue;
         if (peel.owner === f.id && peel.age < P.grace) continue;
         if (Math.hypot(f.x - peel.x, f.z - peel.z) > P.radius + f.radius * 0.6) continue;
         let dx = f.mx + f.vx;
@@ -1246,7 +1318,7 @@ export class World {
       d = p.rd + (this.rng() - 0.5) * 1.2;
     } else {
       // Mostly where the enemies are, so ducks help more than they hurt.
-      const foes = this.fighters.filter((f) => f.kind !== 'player' && f.state === 'active');
+      const foes = this.fighters.filter((f) => f.kind !== 'player' && f.kind !== 'duckling' && f.state === 'active');
       const target = foes.length && this.rng() < 0.7 ? foes[Math.floor(this.rng() * foes.length)] : null;
       t = target ? target.rt + (this.rng() - 0.5) * 0.15 : this.rng() * Math.PI * 2;
       d = target ? target.rd + (this.rng() - 0.5) * 0.8 : (this.rng() - 0.5) * 2 * RING.halfWidth;
@@ -1361,6 +1433,11 @@ export class World {
     if (this.state === 'won') this.bus.emit('win', {});
     else if (this.state === 'lost') this.bus.emit('lose', {});
   }
+}
+
+/** A regular enemy: not the hero, the boss, a speaker or the duck. */
+export function isEnemy(f: Fighter): f is Fighter & { kind: EnemyKind } {
+  return f.kind !== 'player' && f.kind !== 'boss' && f.kind !== 'speaker' && f.kind !== 'duckling';
 }
 
 function tickTimers(f: Fighter, dt: number): void {

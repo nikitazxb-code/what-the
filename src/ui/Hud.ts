@@ -105,13 +105,13 @@ export class Hud {
     const pct = Math.round(w.player.wetness);
     const comboOn = w.combo > 1 && w.time - w.lastFlushTime < BALANCE.reward.comboWindow;
     const plugS = Math.ceil(w.plugT);
-    const key = `${w.level.id}|${w.waveIndex}|${w.enemiesLeft}|${w.coins}|${w.lives}|${pct}|${comboOn ? w.combo : 0}|${plugS}|${Math.ceil(w.surviveT)}`;
+    const key = `${w.level.id}|${w.waveIndex}|${w.enemiesLeft}|${w.coins}|${w.lives}|${pct}|${comboOn ? w.combo : 0}|${plugS}|${Math.ceil(w.surviveT)}|${w.chaosRule}`;
     if (key === this.last) return;
     this.last = key;
     const king = w.level.type === 'king';
     this.wave.textContent = king ? t('hud.timer', { n: Math.ceil(w.surviveT) }) : t('hud.wave', { n: Math.max(1, w.waveIndex + 1), total: w.totalWaves });
     // Only-flushes level: the whirlpool icon says where they have to go.
-    this.enemies.textContent = king ? '' : t(w.level.type === 'flushOnly' ? 'hud.toFlush' : 'hud.enemies', { n: w.enemiesLeft });
+    this.enemies.textContent = king ? '' : t(w.level.type === 'flushOnly' ? 'hud.toFlush' : 'hud.enemies', { n: w.enemiesLeft }) + (w.chaosRule ? ` ${t(`chaosIcon.${w.chaosRule}`)}` : '');
     this.coins.textContent = String(this.bank + w.coins);
     this.wet.textContent = `${pct}%`;
     this.wet.style.color = `hsl(${Math.max(0, 50 - pct * 0.5)}, 95%, 55%)`;

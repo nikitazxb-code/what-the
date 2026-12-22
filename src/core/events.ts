@@ -41,6 +41,9 @@ export interface Spit {
   tz: number;
 }
 
+/** Rules of the Chaos level. */
+export type ChaosRule = 'lowGravity' | 'bananas' | 'giantHero' | 'tinyFoes';
+
 export type ArenaEventKind = 'duckRain' | 'soap' | 'autoFlush' | 'brush' | 'dance';
 
 export type GameEvents = {
@@ -101,6 +104,10 @@ export type GameEvents = {
   ult: { fighter: Fighter };
   /** "Only flushes" level: an enemy that fell to the floor climbs back. */
   climbBack: { fighter: Fighter };
+  /** Guard-the-duck level: the duck was knocked off, the level is lost. */
+  duckLost: { fighter: Fighter };
+  /** Chaos level: a new rule is on. */
+  chaosRule: { rule: ChaosRule };
   win: Record<string, never>;
   lose: Record<string, never>;
 };

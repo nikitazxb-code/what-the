@@ -15,6 +15,7 @@ import { Particles } from '../fx/Particles';
 import {
   buildBanana,
   buildCrumb,
+  buildDuckling,
   buildDumpling,
   buildMatch,
   buildPaperHero,
@@ -47,6 +48,7 @@ const BUILDERS: Record<Fighter['kind'], () => CharParts> = {
   plug: buildPlug,
   boss: buildShkibidon,
   speaker: buildSpeaker,
+  duckling: buildDuckling,
 };
 
 interface DuckView {
@@ -60,6 +62,8 @@ const SKY = 0xbfe9ff;
 const DISCO_SKY = 0x1a0633;
 
 interface CharView extends CharParts {
+  /** What the model was built for: a fighter that turns into another kind gets a new one. */
+  kind: Fighter['kind'];
   shadow: THREE.Mesh;
   label: HTMLDivElement | null;
   labelText: string;
@@ -130,6 +134,8 @@ export class GameRenderer {
   /** Speaker sound waves: a warning circle on the rim, then a ring that shoots outward. */
   private readonly waveMat = new THREE.MeshBasicMaterial({ color: 0xff2fb0, transparent: true, opacity: 0.8, depthWrite: false });
   private readonly waveViews: THREE.Mesh[] = [];
+  /** Green ring under the duck to protect. */
+  private readonly guardRing = new THREE.Mesh(this.markerGeo, new THREE.MeshBasicMaterial({ color: 0x2bff6a, transparent: true, opacity: 0.9, depthWrite: false }));
   private readonly brush: THREE.Group;
   private brushK = 0;
   private readonly disco: THREE.Group;
@@ -349,6 +355,10 @@ export class GameRenderer {
       if (f.state === 'gone') continue;
       seen.add(f.id);
       let v = this.views.get(f.id);
+      if (v && v.kind !== f.kind) {
+        this.dropView(v);
+        v = undefined;
+      }
       if (!v) {
         v = this.createView(f);
         this.views.set(f.id, v);
@@ -357,8 +367,7 @@ export class GameRenderer {
     }
     for (const [id, v] of this.views) {
       if (seen.has(id)) continue;
-      this.scene.remove(v.group, v.shadow);
-      v.label?.remove();
+      this.dropView(v);
       this.views.delete(id);
     }
 
@@ -386,6 +395,7 @@ export class GameRenderer {
     this.syncPlanes(world, alpha);
     this.syncDucks(world);
     this.syncBubble(world, dt);
+    this.syncGuardRing(world, alpha);
     this.syncLaser(world);
     this.syncSpits(world);
     this.syncSpeakers(world);
@@ -461,6 +471,22 @@ export class GameRenderer {
       }
     }
     for (let i = n; i < this.waveViews.length; i++) this.waveViews[i].visible = false;
+  }
+
+  /** Pulses calmly around the duck, turns red and fast as it gets soaked. */
+  private syncGuardRing(world: World, alpha: number): void {
+    const m = this.guardRing;
+    if (!m.parent) {
+      m.rotation.x = -Math.PI / 2;
+      this.scene.add(m);
+    }
+    const f = world.duckling;
+    m.visible = !!f && f.state === 'active';
+    if (!f || !m.visible) return;
+    const danger = clamp(f.wetness / 100, 0, 1);
+    m.position.set(f.px + (f.x - f.px) * alpha, surfaceY(f.rd) + 0.05, f.pz + (f.z - f.pz) * alpha);
+    m.scale.setScalar((f.radius + 0.5) * (1 + Math.sin(this.time * (5 + danger * 13)) * 0.08));
+    (m.material as THREE.MeshBasicMaterial).color.setHSL(0.38 * (1 - danger), 1, 0.55);
   }
 
   private syncBubble(world: World, dt: number): void {
@@ -637,6 +663,11 @@ export class GameRenderer {
     this.gl.render(this.scene, this.camera);
   }
 
+  private dropView(v: CharView): void {
+    this.scene.remove(v.group, v.shadow);
+    v.label?.remove();
+  }
+
   private createView(f: Fighter): CharView {
     const parts = f.kind === 'boss' ? buildShkibidon(this.bossState?.version ?? 1) : f.kind === 'player' ? buildPaperHero(STAGES[Math.max(1, Math.min(STAGES.length, f.stage)) - 1].model) : BUILDERS[f.kind]();
     this.scene.add(parts.group);
@@ -651,6 +682,7 @@ export class GameRenderer {
     }
     return {
       ...parts,
+      kind: f.kind,
       shadow,
       label,
       labelText: '',

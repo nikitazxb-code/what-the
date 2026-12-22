@@ -4,8 +4,11 @@ import { ENEMIES, GIANT } from '../config/enemies';
 import type { Side } from '../arena/ring';
 
 export type EnemyKind = 'banana' | 'match' | 'dumpling' | 'crumb' | 'sock' | 'pickle' | 'rubber' | 'roach' | 'qtip' | 'plug';
-/** 'boss': Shkibidon (see config/bosses.ts, entities/bosses/). 'speaker': its loudspeaker, a breakable prop. */
-export type FighterKind = 'player' | EnemyKind | 'boss' | 'speaker';
+/**
+ * 'boss': Shkibidon (see config/bosses.ts, entities/bosses/). 'speaker': its loudspeaker, a breakable prop.
+ * 'duckling': the rubber duck to protect (guardDuck levels).
+ */
+export type FighterKind = 'player' | EnemyKind | 'boss' | 'speaker' | 'duckling';
 
 /**
  * spawning – jumping onto the rim (from water or after respawn)
@@ -123,7 +126,7 @@ export interface Fighter {
 let nextId = 1;
 
 export function createFighter(kind: FighterKind, name: string, giant = false): Fighter {
-  const s = kind === 'player' ? { ...BALANCE.player, radius: BALANCE.player.radius } : kind === 'boss' ? BOSS.body : kind === 'speaker' ? BOSS.speakers.body : ENEMIES[kind];
+  const s = kind === 'player' ? { ...BALANCE.player, radius: BALANCE.player.radius } : kind === 'boss' ? BOSS.body : kind === 'speaker' ? BOSS.speakers.body : kind === 'duckling' ? BALANCE.levelTypes.guardDuck.body : ENEMIES[kind];
   const g = giant ? GIANT : null;
   return {
     id: nextId++,

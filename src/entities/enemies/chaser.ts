@@ -6,7 +6,7 @@ import type { EnemyKind, Fighter } from '../fighter';
 import type { World } from '../../core/World';
 
 /**
- * Shared enemy brain: chase the player around the rim, wind up, slap.
+ * Shared enemy brain: chase the player (or the duck, see World.targetOf) around the rim, wind up, slap.
  * Per-kind quirks come from the def: peels (banana), panics (match), lunges (sock),
  * idle (pickle), flees (cockroach). Positions on the oval come from the fighter's cached ring frame.
  */
@@ -48,7 +48,7 @@ export function updateEnemy(w: World, f: Fighter, dt: number): void {
     }
   }
 
-  const p = w.player;
+  const p = w.targetOf(f);
 
   if (f.windupT > 0) {
     f.windupT -= dt;
@@ -65,7 +65,7 @@ export function updateEnemy(w: World, f: Fighter, dt: number): void {
 
   if (def.flees && f.wetness >= BALANCE.flee.wetness) {
     // Run along the rim away from the player.
-    const s = -Math.sign(wrapAngle(p.rt - f.rt)) || 1;
+    const s = -Math.sign(wrapAngle(w.player.rt - f.rt)) || 1;
     const c = centreLine(f, 1);
     move(f, -f.rnz * s + c.x, f.rnx * s + c.z, f.speed * 1.1);
     return;
@@ -103,7 +103,7 @@ export function updateEnemy(w: World, f: Fighter, dt: number): void {
 
 /** End of the wind-up: slap, or (sock) launch into a lunge toward the player. */
 function release(w: World, f: Fighter, def: EnemyDef): void {
-  const p = w.player;
+  const p = w.targetOf(f);
   f.attackCd = def.cooldown;
   if (def.lunges) {
     const d = p.state === 'active' ? dirTo(f, p) : { x: Math.cos(f.facing), z: Math.sin(f.facing) };

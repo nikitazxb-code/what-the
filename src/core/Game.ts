@@ -250,6 +250,7 @@ export class Game {
         this.hitstop = 0.1;
       }
       if (target.kind === 'player') this.sfx.squeak();
+      if (target.kind === 'duckling') this.sfx.quack();
       r.squash(target.id);
       parts.burst(target.x, target.y + 0.6, target.z, 8, target.kind === 'player' ? 0xffffff : 0xffe066, { speed: 3 + strength * 0.3, size: 0.07 });
       this.popAt(tRandom('fx.slap'), target.x, target.y + 1.2, target.z, strength > 8 ? 'strong' : '');
@@ -412,7 +413,7 @@ export class Game {
     });
     b.on('fell', ({ fighter: f, side }) => {
       if (side === 'out') this.sfx.whistle();
-      if (f.kind !== 'player' && side === 'out') this.popAt(t('fx.knockout'), f.x, f.y + 1, f.z, 'ko');
+      if (f.kind !== 'player' && f.kind !== 'duckling' && side === 'out') this.popAt(t('fx.knockout'), f.x, f.y + 1, f.z, 'ko');
     });
     b.on('knockout', ({ fighter: f, coins }) => {
       this.popAt(`+${coins}`, f.x, f.y + 0.3, f.z, 'coins');
@@ -458,6 +459,23 @@ export class Game {
     });
     b.on('wave', ({ index }) => {
       if (index > 0) this.fx.banner(t('fx.wave', { n: index + 1 }), 'wave');
+    });
+    b.on('duckLost', () => {
+      this.sfx.quack();
+      this.sfx.whistle();
+      r.addShake(0.4);
+      this.fx.banner(t('fx.duckLost'), 'plugged');
+    });
+    b.on('chaosRule', ({ rule }) => {
+      this.sfx.event();
+      r.addPunch(0.08);
+      this.fx.banner(t(`chaos.${rule}`), 'event');
+      const w = this.world;
+      for (const f of w.fighters) {
+        if (f.state === 'gone' || (f === w.player) !== (rule === 'giantHero')) continue;
+        r.squash(f.id);
+        parts.burst(f.x, f.y + 0.6, f.z, 10, 0xffffff, { speed: 3, up: 2, size: 0.12, life: 0.45 });
+      }
     });
     b.on('win', () => this.finish(true));
     b.on('lose', () => this.finish(false));

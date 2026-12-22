@@ -78,6 +78,25 @@ export const BALANCE = {
     flushOnly: { sizeMul: 0.5, climbWetness: 35 },
     /** Night: radius (world units) of the hero's light, fully clear and fully dark. Visual only. */
     night: { clear: 3.6, dark: 6.8 },
+    /**
+     * Guard the duck: enemies go for the duck unless the hero is within `distract` of them. It waddles back to the
+     * middle of the walkway and dries by `dry` % per second. Its softness grows with the enemies' power.
+     */
+    guardDuck: {
+      body: { speed: 1.6, mass: 1.6, radius: 0.5, power: 1, softness: 4 },
+      angle: 0.35,
+      distract: 2.4,
+      dry: 7,
+    },
+    /** Chaos: rules follow each other without a break, never the same one twice in a row. */
+    chaos: {
+      first: 3,
+      every: 10,
+      /** Gravity goes up: weak gravity, and enemies keep bobbing into the air. */
+      lowGravity: { mul: 0.35, hop: 4.5 },
+      giantHero: { scale: 1.7, radius: 1.5, mass: 2.5, power: 1.5 },
+      tinyFoes: { scale: 0.55, radius: 0.65, mass: 0.5, power: 0.6 },
+    },
   },
   wet: { wetness: 25, slowDuration: 4, slowFactor: 0.6 },
   respawn: { invuln: 1.5, jumpDuration: 0.55, downTime: 0.3 },
