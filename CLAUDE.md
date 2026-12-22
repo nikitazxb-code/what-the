@@ -45,7 +45,7 @@ src/
   platform/               # PlatformSDK: save/load, language, gameReady, pause hooks
   audio/                  # AudioManager, mute при рекламе
   i18n/                   # ru.json, en.json, t()
-  config/                 # balance.ts, adConfig.ts, platformConfig.ts
+  config/                 # arenas.ts (вид арен), balance.ts, adConfig.ts, platformConfig.ts
   fx/                     # частицы, хит-стоп, тряска камеры, надписи «СМЫВ!»
 assets/                   # модели (glb), звуки (ogg/mp3), текстуры — всё сжато
 ```

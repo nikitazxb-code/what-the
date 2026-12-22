@@ -41,14 +41,19 @@ function seeded(seed: number): () => number {
   };
 }
 
+/** The kind that makes its first appearance on this level, if any. */
+export function newcomer(level: number): EnemyKind | undefined {
+  return KINDS.find((k) => ENEMIES[k].from === level);
+}
+
 /** Random enemy kind by spawn weight. */
-export function randomKind(rng: () => number): EnemyKind {
-  return pick(rng);
+export function randomKind(rng: () => number, level: number): EnemyKind {
+  return pick(rng, level);
 }
 
 /** noPlugs: leave out enemies that block flushes (levels where only flushes count). */
-function pick(rng: () => number, noPlugs = false): EnemyKind {
-  const pool = noPlugs ? KINDS.filter((k) => !ENEMIES[k].plugs) : KINDS;
+function pick(rng: () => number, level: number, noPlugs = false): EnemyKind {
+  const pool = KINDS.filter((k) => (ENEMIES[k].from ?? 1) <= level && !(noPlugs && ENEMIES[k].plugs));
   let total = 0;
   for (const k of pool) total += ENEMIES[k].weight;
   let r = rng() * total;
@@ -60,7 +65,8 @@ function pick(rng: () => number, noPlugs = false): EnemyKind {
 }
 
 /**
- * Level n. Every kind of enemy shows up from level 1 (a mixed crowd is more fun than a lesson);
+ * Level n. The first ten kinds show up from level 1 (a mixed crowd is more fun than a lesson), one more joins
+ * every few levels from 11 on;
  * levels grow in waves, crowd size and spawn rate. Every 3rd level ends with a giant; every 5th is a boss level.
  */
 export function getLevel(n: number, rng?: () => number): LevelDef {
@@ -68,7 +74,7 @@ export function getLevel(n: number, rng?: () => number): LevelDef {
   if (n % 5 === 0) {
     // Boss level: Shkibidon plus a few helpers (more keep jumping in during the fight).
     const helpers: SpawnDef[] = [];
-    for (let k = 0; k < Math.min(5, 2 + Math.floor(n / 10)); k++) helpers.push({ kind: pick(r) });
+    for (let k = 0; k < Math.min(5, 2 + Math.floor(n / 10)); k++) helpers.push({ kind: pick(r, n) });
     return { id: n, waves: [{ enemies: helpers, interval: 1.2 }], flushGoal: 1, boss: n / 5 };
   }
   const type = levelType(n);
@@ -81,9 +87,12 @@ export function getLevel(n: number, rng?: () => number): LevelDef {
     const full = Math.min(12, 4 + Math.floor(n / 2) + i);
     const size = flushOnly ? Math.ceil(full * BALANCE.levelTypes.flushOnly.sizeMul) : full;
     const enemies: SpawnDef[] = [];
-    for (let k = 0; k < size; k++) enemies.push({ kind: pick(r, flushOnly) });
+    for (let k = 0; k < size; k++) enemies.push({ kind: pick(r, n, flushOnly) });
+    // A newcomer opens the first wave and leads every next one.
+    const fresh = newcomer(n);
+    if (fresh) enemies[0] = { kind: fresh };
     if (i === waveCount - 1) {
-      if (n % 3 === 0) enemies.push({ kind: pick(r, flushOnly), giant: true });
+      if (n % 3 === 0) enemies.push({ kind: pick(r, n, flushOnly), giant: true });
     }
     waves.push({ enemies, interval: Math.max(0.15, 0.3 - n * 0.006 - i * 0.015) });
   }

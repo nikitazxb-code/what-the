@@ -1,3 +1,4 @@
+import { arenaFor } from '../config/arenas';
 import { BALANCE } from '../config/balance';
 import { BOSS } from '../config/bosses';
 import { ENEMIES } from '../config/enemies';
@@ -74,9 +75,12 @@ const BOSS_EVENT_KINDS: ArenaEventKind[] = ['duckRain', 'soap', 'dance'];
 const FA = newFrame();
 const FB = newFrame();
 const PT = { x: 0, z: 0 };
+const LOBS = { water: BOSS.spit, toast: BALANCE.toast };
 
 /** Pure simulation: no Three.js, no DOM. Talks to the outside only through the event bus. */
 export class World {
+  /** Share of normal gravity in the air (space, ocean). */
+  private readonly gravity: number;
   fighters: Fighter[] = [];
   peels: Peel[] = [];
   planes: Plane[] = [];
@@ -117,6 +121,8 @@ export class World {
   livesLost = 0;
   private waveDelay = 1.0;
   private spawnQueue: SpawnDef[] = [];
+  /** Joined during this step; they enter the ring at its end (nobody is added while hits are dealt). */
+  private born: Fighter[] = [];
   private spawnTimer = 0;
   private endTimer = -1;
   private nextPeelId = 1;
@@ -138,6 +144,7 @@ export class World {
     this.rng = opts.rng ?? Math.random;
     this.nameFor = opts.nameFor ?? ((k) => k);
     this.eventsOn = !opts.noEvents;
+    this.gravity = arenaFor(level.id).gravity;
     this.scale = levelScale(level.id);
     if (level.type === 'king') this.surviveT = BALANCE.levelTypes.king.duration;
     this.player = createFighter('player', 'player');
@@ -225,6 +232,7 @@ export class World {
     this.updateWaves(dt);
     this.updateEnd(dt);
     this.fighters = this.fighters.filter((f) => f.state !== 'gone' || f === this.player);
+    if (this.born.length) this.fighters.push(...this.born.splice(0));
   }
 
   // ---------- combat ----------
@@ -252,6 +260,13 @@ export class World {
       this.bus.emit('shield', { fighter: target, up: false });
       return;
     }
+    const def = isEnemy(target) ? ENEMIES[target.kind] : undefined;
+    if (def?.slippery) {
+      // Soap: nobody knows where it goes.
+      const a = this.rng() * Math.PI * 2;
+      dir = { x: Math.cos(a), z: Math.sin(a) };
+      target.slipT = BALANCE.soapSlide.time;
+    }
     target.wetness = Math.min(999, target.wetness + dmg * target.dmgTaken);
     let kb = knockback(baseKb, target.wetness, attacker ? attacker.power : 1, target.softness, target.mass);
     const crit = !!attacker && attacker.crit > 0 && this.rng() < attacker.crit;
@@ -267,6 +282,34 @@ export class World {
     target.hurtZ = dir.z;
     target.lastHitBy = attacker ? attacker.id : null;
     this.bus.emit('hit', { attacker, target, strength: kb, crit });
+    if (def?.wobbly && attacker && attacker.state === 'active' && distance(attacker, target) < BALANCE.jelly.range) {
+      const back = Math.min(BALANCE.jelly.maxKb, kb * BALANCE.jelly.share) / Math.max(1, attacker.mass);
+      attacker.vx -= dir.x * back;
+      attacker.vz -= dir.z * back;
+      this.bus.emit('jelly', { fighter: target });
+    }
+    if (def?.splits && target.wetness >= BALANCE.split.wetness) this.split(target, def.splits, dir);
+  }
+
+  /** Fall apart into two smaller enemies that jump to both sides of the hit. */
+  private split(f: Fighter, into: EnemyKind, dir: { x: number; z: number }): void {
+    for (const side of [-1, 1]) {
+      const h = createFighter(into, this.nameFor(into, f.giant), f.giant);
+      this.scaleEnemy(h);
+      if (this.chaosRule) applyRule(this, h, this.chaosRule);
+      h.x = h.px = f.x - dir.z * side * 0.3;
+      h.z = h.pz = f.z + dir.x * side * 0.3;
+      h.y = h.py = f.y;
+      h.vx = f.vx * 0.5 - dir.z * side * BALANCE.split.kb;
+      h.vz = f.vz * 0.5 + dir.x * side * BALANCE.split.kb;
+      h.vy = 5;
+      h.stun = 0.35;
+      h.facing = f.facing;
+      this.updateRing(h);
+      this.born.push(h);
+    }
+    setState(f, 'gone');
+    this.bus.emit('split', { fighter: f });
   }
 
   /** Hits on the boss chip its Stability; only a wobbling boss really flies. */
@@ -318,7 +361,7 @@ export class World {
     b.minionT -= dt;
     if (b.minionT <= 0) {
       b.minionT = BOSS.minions.every;
-      if (this.spawnQueue.length === 0 && this.aliveEnemies() - 1 < BOSS.minions.max) this.spawnEnemy({ kind: randomKind(this.rng) });
+      if (this.spawnQueue.length === 0 && this.aliveEnemies() - 1 < BOSS.minions.max) this.spawnEnemy({ kind: randomKind(this.rng, this.level.id) });
     }
   }
 
@@ -340,9 +383,9 @@ export class World {
     this.bus.emit('bossAppear', { fighter: f });
   }
 
-  /** Lob a water blob at where the target stands now. */
-  spitAt(from: Fighter, target: Fighter): void {
-    const S = BOSS.spit;
+  /** Lob a water blob (boss) or a slice of toast at where the target stands now. */
+  spitAt(from: Fighter, target: Fighter, kind: Spit['kind'] = 'water'): void {
+    const S = LOBS[kind];
     const T = S.flightTime;
     const y0 = from.y + S.startY;
     const tx = target.x + target.mx * T * 0.3;
@@ -350,6 +393,8 @@ export class World {
     const ty = surfaceY(ringFrame(tx, tz).d);
     const spit: Spit = {
       id: this.nextSpitId++,
+      kind,
+      owner: from.kind === 'boss' ? null : from,
       x: from.x,
       y: y0,
       z: from.z,
@@ -365,9 +410,9 @@ export class World {
 
   private updateSpits(dt: number): void {
     if (!this.spits.length) return;
-    const S = BOSS.spit;
     const keep: Spit[] = [];
     for (const sp of this.spits) {
+      const S = LOBS[sp.kind];
       sp.vy -= S.gravity * dt;
       sp.x += sp.vx * dt;
       sp.z += sp.vz * dt;
@@ -380,13 +425,13 @@ export class World {
         continue;
       }
       for (const f of this.fighters) {
-        if (f.state !== 'active' || f.kind === 'boss') continue;
+        if (f.state !== 'active' || f.kind === 'boss' || f === sp.owner) continue;
         const d = Math.hypot(f.x - sp.x, f.z - sp.z);
         if (d > S.radius + f.radius) continue;
         const l = d || 1;
-        this.hit(null, f, S.dmg, S.kb, d > 1e-3 ? { x: (f.x - sp.x) / l, z: (f.z - sp.z) / l } : { x: f.rnx, z: f.rnz });
+        this.hit(sp.owner, f, S.dmg, S.kb, d > 1e-3 ? { x: (f.x - sp.x) / l, z: (f.z - sp.z) / l } : { x: f.rnx, z: f.rnz });
       }
-      this.bus.emit('spitLand', { x: sp.x, y: ground, z: sp.z });
+      this.bus.emit('spitLand', { x: sp.x, y: ground, z: sp.z, kind: sp.kind });
     }
     this.spits = keep;
   }
@@ -403,6 +448,8 @@ export class World {
     const { kind, giant = false } = typeof spawn === 'string' ? { kind: spawn } : spawn;
     const f = createFighter(kind, this.nameFor(kind, giant), giant);
     this.scaleEnemy(f);
+    // Look around first, tricks later.
+    f.abilityCd = 0.8;
     if (this.chaosRule) applyRule(this, f, this.chaosRule);
     let angle = opts.angle ?? 0;
     if (opts.angle === undefined) {
@@ -456,6 +503,7 @@ export class World {
     this.scaleEnemy(s);
     Object.assign(f, { kind, name: s.name, radius: s.radius, mass: s.mass, speed: s.speed, power: s.power, softness: s.softness, windupT: 0 });
     f.ai.panicT = 0;
+    f.ai.actT = 0;
     f.ai.lunging = false;
   }
 
@@ -475,7 +523,7 @@ export class World {
   }
 
   aliveEnemies(): number {
-    let n = 0;
+    let n = this.born.length;
     for (const f of this.fighters) if (f.kind !== 'player' && f.kind !== 'speaker' && f.kind !== 'duckling' && f.state !== 'gone') n++;
     return n;
   }
@@ -879,7 +927,7 @@ export class World {
         }
         f.x += f.vx * dt;
         f.z += f.vz * dt;
-        f.vy -= (this.chaosRule === 'lowGravity' ? g * BALANCE.levelTypes.chaos.lowGravity.mul : g) * dt;
+        f.vy -= (this.chaosRule === 'lowGravity' ? BALANCE.levelTypes.chaos.lowGravity.mul : 1) * g * this.gravity * dt;
         f.hop += f.vy * dt;
         if (f.hop <= 0) {
           f.hop = 0;
@@ -916,7 +964,7 @@ export class World {
         return;
       }
       case 'falling': {
-        f.vy -= g * dt;
+        f.vy -= g * this.gravity * dt;
         f.x += f.vx * dt;
         f.z += f.vz * dt;
         f.y += f.vy * dt;
@@ -1191,6 +1239,13 @@ export class World {
           [a, b, 1],
           [b, a, -1],
         ] as const) {
+          if (isEnemy(s) && ENEMIES[s.kind].prickly && s.ai.springCd <= 0 && s.stun <= 0 && o.kind !== 'boss' && o.kind !== 'speaker') {
+            // Cactus: a hug.
+            const D = ENEMIES[s.kind];
+            s.ai.springCd = BALANCE.prick.cooldown;
+            this.bus.emit('prick', { fighter: s });
+            this.hit(s, o, D.dmg, D.baseKb, { x: nx * sign, z: nz * sign });
+          }
           if (o.kind === 'duckling' || !isEnemy(s) || !ENEMIES[s.kind].bouncy || s.ai.springCd > 0 || s.stun > 0) continue;
           s.ai.springCd = SP.cooldown;
           const k = SP.kb * (1 + o.wetness / 200);
@@ -1408,7 +1463,7 @@ export class World {
     if (this.spawnTimer > 0) return;
     this.spawnTimer = K.spawnEvery;
     if (this.aliveEnemies() < Math.min(K.maxCap, K.max + K.perLevel * this.level.id)) {
-      this.spawnEnemy({ kind: randomKind(this.rng), giant: this.rng() < K.giantChance });
+      this.spawnEnemy({ kind: randomKind(this.rng, this.level.id), giant: this.rng() < K.giantChance });
     }
   }
 

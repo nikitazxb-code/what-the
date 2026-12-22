@@ -1,7 +1,9 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { BOWL_A, BOWL_B, RING, bowlScale } from '../arena/ring';
-import { bakeStill, bakedMaterial } from './bake';
+import { bakeStill, bakedMaterial, stillMaterial } from './bake';
+import type { ArenaDef } from '../config/arenas';
+import { buildFloor, buildProps } from './scenery';
 import { canvasTexture, outlineMaterial, outlined, toon } from './materials';
 
 export interface ToiletView {
@@ -13,6 +15,8 @@ export interface ToiletView {
   setSoap(k: number): void;
   /** 0..1 disco strength and the current party colour: the rim and the water glow with it. */
   setDisco(k: number, color: THREE.Color): void;
+  /** Off the scene and out of the video memory. */
+  dispose(): void;
 }
 
 /** The tank stands at the back (-x), its back against the wall. */
@@ -109,11 +113,13 @@ function buildRimGeometry(): THREE.BufferGeometry {
   return geo;
 }
 
-export function buildToilet(scene: THREE.Scene, lidSign: string): ToiletView {
-  const porcelain = toon(0xffffff);
-  const rimMat = toon(0xffffff);
-  const shade = toon(0xdce9f5, { side: THREE.DoubleSide });
-  const chrome = toon(0xb9c6d6);
+export function buildToilet(parent: THREE.Scene, lidSign: string, def: ArenaDef): ToiletView {
+  const scene = new THREE.Group();
+  parent.add(scene);
+  const porcelain = toon(def.body);
+  const rimMat = toon(def.rim);
+  const shade = toon(def.bowl, { side: THREE.DoubleSide });
+  const chrome = toon(def.metal);
 
   // Everything that never moves or changes colour ends up in one mesh.
   const still = new THREE.Group();
@@ -125,7 +131,7 @@ export function buildToilet(scene: THREE.Scene, lidSign: string): ToiletView {
   still.add(new THREE.Mesh(rimGeo.clone(), outlineMaterial(0.05)));
 
   // Lips along both edges of the walkway: small rounded bumpers that keep you from walking off.
-  const lipMat = toon(0xb9d6f0);
+  const lipMat = def.lipGlow ? new THREE.MeshBasicMaterial({ color: def.lip }) : toon(def.lip);
   for (const side of [-1, 1]) {
     const pts: THREE.Vector3[] = [];
     const d = side * (RING.halfWidth + 0.14);
@@ -167,7 +173,7 @@ export function buildToilet(scene: THREE.Scene, lidSign: string): ToiletView {
     [0.53, RING.floorY],
   ].map(([r, y]) => new THREE.Vector2(r, y));
   const outerGeo = new THREE.LatheGeometry(new THREE.SplineCurve(outerPts).getPoints(40), 96);
-  const outer = new THREE.Mesh(outerGeo, toon(0xffffff, { side: THREE.DoubleSide }));
+  const outer = new THREE.Mesh(outerGeo, toon(def.body, { side: THREE.DoubleSide }));
   outer.scale.set(OA, 1, OB);
   still.add(outer);
 
@@ -196,7 +202,7 @@ export function buildToilet(scene: THREE.Scene, lidSign: string): ToiletView {
   const tank = new THREE.Mesh(roundedBlock(WALL_X, tankX0, -5.6, 5.6, -0.4, 6.6, 0.8), porcelain);
   tank.add(new THREE.Mesh(tank.geometry, outlineMaterial(0.04)));
   back.add(tank);
-  const tankLid = new THREE.Mesh(roundedBlock(WALL_X + 0.05, tankX0 + 0.35, -5.95, 5.95, 6.5, 7.15, 0.5), toon(0xf4f7fb));
+  const tankLid = new THREE.Mesh(roundedBlock(WALL_X + 0.05, tankX0 + 0.35, -5.95, 5.95, 6.5, 7.15, 0.5), toon(new THREE.Color(def.body).lerp(new THREE.Color(0xffffff), 0.25)));
   tankLid.add(new THREE.Mesh(tankLid.geometry, outlineMaterial(0.04)));
   back.add(tankLid);
   const button = outlined(new THREE.CylinderGeometry(0.7, 0.7, 0.3, 24), chrome, 0.03);
@@ -238,23 +244,27 @@ export function buildToilet(scene: THREE.Scene, lidSign: string): ToiletView {
   sign.position.set(tankX0 + 0.68, 4.9, 0);
   posters.add(sign);
 
+  // Things on the wall: only where there is one.
+  const onWall = new THREE.Group();
+  if (def.walls) back.add(onWall);
+
   // Water pipe from the tank into the wall, with a valve.
   const pipeX = WALL_X + 1.4;
   const pipeZ = -4.3;
   const pipe = outlined(new THREE.CylinderGeometry(0.22, 0.22, 5.6, 12), chrome, 0.02);
   pipe.position.set(pipeX, -3.2, pipeZ);
-  back.add(pipe);
+  onWall.add(pipe);
   const joint = outlined(new THREE.SphereGeometry(0.34, 12, 10), chrome, 0.02);
   joint.position.set(pipeX, -6.0, pipeZ);
-  back.add(joint);
+  onWall.add(joint);
   const pipe2 = outlined(new THREE.CylinderGeometry(0.22, 0.22, pipeX - WALL_X, 12), chrome, 0.02);
   pipe2.rotation.z = Math.PI / 2;
   pipe2.position.set((pipeX + WALL_X) / 2, -6.0, pipeZ);
-  back.add(pipe2);
+  onWall.add(pipe2);
   const valve = outlined(new THREE.CylinderGeometry(0.5, 0.5, 0.25, 16), toon(0xe85d5d), 0.02);
   valve.rotation.x = Math.PI / 2;
   valve.position.set(WALL_X + 0.75, -6.0, pipeZ);
-  back.add(valve);
+  onWall.add(valve);
 
   // Toilet roll holder on the wall: the hero's home.
   const holder = new THREE.Group();
@@ -276,7 +286,7 @@ export function buildToilet(scene: THREE.Scene, lidSign: string): ToiletView {
   sheet.rotation.y = Math.PI / 2;
   sheet.position.set(1.74, -1.1, 0);
   holder.add(sheet);
-  back.add(holder);
+  onWall.add(holder);
 
   // A framed picture of a duck. Of course.
   const picTex = canvasTexture(256, (ctx, s) => {
@@ -304,21 +314,21 @@ export function buildToilet(scene: THREE.Scene, lidSign: string): ToiletView {
   });
   const frame = outlined(new THREE.BoxGeometry(0.3, 5.4, 6.6), toon(0xc98a4b), 0.03);
   frame.position.set(WALL_X + 0.15, 10, -9);
-  back.add(frame);
+  onWall.add(frame);
   const pic = new THREE.Mesh(new THREE.PlaneGeometry(5.6, 4.6), new THREE.MeshBasicMaterial({ map: picTex }));
   pic.rotation.y = Math.PI / 2;
   pic.position.set(WALL_X + 0.32, 10, -9);
-  posters.add(pic);
+  if (def.walls) posters.add(pic);
 
   // ---- water: a stretched disc; the swirl turns in the texture so the oval stays put ----
   const waterTex = canvasTexture(256, (ctx, s) => {
     const g = ctx.createRadialGradient(s / 2, s / 2, 4, s / 2, s / 2, s / 2);
-    g.addColorStop(0, '#1fa3c4');
-    g.addColorStop(0.6, '#45d4e6');
-    g.addColorStop(1, '#8af0f5');
+    g.addColorStop(0, def.water.deep);
+    g.addColorStop(0.6, def.water.mid);
+    g.addColorStop(1, def.water.edge);
     ctx.fillStyle = g;
     ctx.fillRect(0, 0, s, s);
-    ctx.strokeStyle = 'rgba(255,255,255,0.55)';
+    ctx.strokeStyle = def.water.swirl;
     ctx.lineWidth = 5;
     for (let arm = 0; arm < 4; arm++) {
       ctx.beginPath();
@@ -348,66 +358,51 @@ export function buildToilet(scene: THREE.Scene, lidSign: string): ToiletView {
   scene.add(duck);
 
   // ---- bathroom: tiled floor, walls facing inward (the one between camera and toilet is culled) ----
-  const floorTex = canvasTexture(128, (ctx, s) => {
-    ctx.fillStyle = '#9fd8e8';
-    ctx.fillRect(0, 0, s, s);
-    ctx.fillStyle = '#e9f8fc';
-    ctx.fillRect(0, 0, s / 2, s / 2);
-    ctx.fillRect(s / 2, s / 2, s / 2, s / 2);
-    ctx.strokeStyle = '#6fb5c9';
-    ctx.lineWidth = 3;
-    ctx.strokeRect(0, 0, s, s);
-    ctx.beginPath();
-    ctx.moveTo(s / 2, 0);
-    ctx.lineTo(s / 2, s);
-    ctx.moveTo(0, s / 2);
-    ctx.lineTo(s, s / 2);
-    ctx.stroke();
-  });
   const roomX0 = WALL_X;
   const roomX1 = ROOM;
   const roomW = roomX1 - roomX0;
-  floorTex.wrapS = floorTex.wrapT = THREE.RepeatWrapping;
-  floorTex.repeat.set(roomW / 2.5, (ROOM * 2) / 2.5);
-  const floor = new THREE.Mesh(new THREE.PlaneGeometry(roomW, ROOM * 2), toon(0xffffff, { map: floorTex }));
-  floor.rotation.x = -Math.PI / 2;
-  floor.position.set((roomX0 + roomX1) / 2, RING.floorY, 0);
-  scene.add(floor);
+  if (def.walls) {
+    scene.add(buildFloor(def, roomW, ROOM * 2, (roomX0 + roomX1) / 2));
+    buildWalls(def.walls);
+  } else scene.add(buildFloor(def, ROOM * 5, ROOM * 5, 0));
+  still.add(buildProps(def.props));
 
-  const wallTex = canvasTexture(128, (ctx, s) => {
-    ctx.fillStyle = '#c7f0dc';
-    ctx.fillRect(0, 0, s, s);
-    ctx.strokeStyle = '#94d3b6';
-    ctx.lineWidth = 4;
-    ctx.strokeRect(0, 0, s, s);
-  });
-  wallTex.wrapS = wallTex.wrapT = THREE.RepeatWrapping;
-  const H = 40;
-  const walls: THREE.BufferGeometry[] = [];
-  const addWall = (w: number, x: number, z: number, rotY: number) => {
-    const g = new THREE.PlaneGeometry(w, H);
-    // Repeat the tile through the UVs, so all walls share one texture and one mesh.
-    const uv = g.attributes.uv;
-    for (let i = 0; i < uv.count; i++) uv.setXY(i, (uv.getX(i) * w) / 2.5, (uv.getY(i) * H) / 2.5);
-    walls.push(g.rotateY(rotY).translate(x, RING.floorY + H / 2, z));
-  };
-  addWall(ROOM * 2, roomX0, 0, Math.PI / 2); // back wall, behind the tank
-  addWall(ROOM * 2, roomX1, 0, -Math.PI / 2);
-  addWall(roomW, (roomX0 + roomX1) / 2, -ROOM, 0);
-  addWall(roomW, (roomX0 + roomX1) / 2, ROOM, Math.PI);
-  scene.add(new THREE.Mesh(mergeGeometries(walls), toon(0xffffff, { map: wallTex })));
-  // Skirting tiles along the back wall.
-  const skirt = new THREE.Mesh(new THREE.BoxGeometry(0.4, 1.2, ROOM * 2), toon(0x6fb5c9));
-  skirt.position.set(roomX0 + 0.2, RING.floorY + 0.6, 0);
-  still.add(skirt);
+  function buildWalls(look: NonNullable<ArenaDef['walls']>): void {
+    const wallTex = canvasTexture(128, (ctx, s) => {
+      ctx.fillStyle = look.a;
+      ctx.fillRect(0, 0, s, s);
+      ctx.strokeStyle = look.line;
+      ctx.lineWidth = 4;
+      ctx.strokeRect(0, 0, s, s);
+    });
+    wallTex.wrapS = wallTex.wrapT = THREE.RepeatWrapping;
+    const H = 40;
+    const walls: THREE.BufferGeometry[] = [];
+    const addWall = (w: number, x: number, z: number, rotY: number) => {
+      const g = new THREE.PlaneGeometry(w, H);
+      // Repeat the tile through the UVs, so all walls share one texture and one mesh.
+      const uv = g.attributes.uv;
+      for (let i = 0; i < uv.count; i++) uv.setXY(i, (uv.getX(i) * w) / 2.5, (uv.getY(i) * H) / 2.5);
+      walls.push(g.rotateY(rotY).translate(x, RING.floorY + H / 2, z));
+    };
+    addWall(ROOM * 2, roomX0, 0, Math.PI / 2); // back wall, behind the tank
+    addWall(ROOM * 2, roomX1, 0, -Math.PI / 2);
+    addWall(roomW, (roomX0 + roomX1) / 2, -ROOM, 0);
+    addWall(roomW, (roomX0 + roomX1) / 2, ROOM, Math.PI);
+    scene.add(new THREE.Mesh(mergeGeometries(walls), toon(0xffffff, { map: wallTex })));
+    // Skirting tiles along the back wall.
+    const skirt = new THREE.Mesh(new THREE.BoxGeometry(0.4, 1.2, ROOM * 2), toon(look.skirt));
+    skirt.position.set(roomX0 + 0.2, RING.floorY + 0.6, 0);
+    still.add(skirt);
+  }
 
   const matGeo = new THREE.TorusGeometry(1, 0.17, 10, 48);
   matGeo.rotateX(Math.PI / 2);
   matGeo.scale(1, 0.25, 1);
-  const bathMat = new THREE.Mesh(matGeo, toon(0xff9ec4));
+  const bathMat = new THREE.Mesh(matGeo, toon(def.mat ?? 0xffffff));
   bathMat.scale.set(OA * 0.62, 1, OB * 0.7);
   bathMat.position.set(2, RING.floorY + 0.1, 0);
-  still.add(bathMat);
+  if (def.mat !== null) still.add(bathMat);
 
   // ---- tank fade ----
   scene.add(bakeStill(still));
@@ -417,7 +412,7 @@ export function buildToilet(scene: THREE.Scene, lidSign: string): ToiletView {
   const posterMats = [sign.material, pic.material];
   let tankAlpha = 1;
 
-  const rimBase = new THREE.Color(0xffffff);
+  const rimBase = new THREE.Color(def.rim);
   const rimSoap = new THREE.Color(0xc9f2ff);
 
   let spin = 0.4;
@@ -459,6 +454,17 @@ export function buildToilet(scene: THREE.Scene, lidSign: string): ToiletView {
     setDisco(k, color) {
       rimMat.emissive.copy(color).multiplyScalar(0.3 * k);
       waterMat.emissive.copy(color).multiplyScalar(0.7 * k);
+    },
+    dispose() {
+      scene.removeFromParent();
+      scene.traverse((o) => {
+        if (!(o instanceof THREE.Mesh)) return;
+        o.geometry.dispose();
+        const m = o.material as THREE.MeshToonMaterial;
+        if (m === stillMaterial()) return;
+        m.map?.dispose();
+        m.dispose();
+      });
     },
   };
 }

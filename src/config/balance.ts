@@ -59,6 +59,22 @@ export const BALANCE = {
   /** Bath plug in the drain: flushes count as plain knock-offs this long. Q-tip's back end: arc behind it. */
   plug: { duration: 10 },
   poke: { backArcDeg: 110 },
+  /** Toaster: lobs toast at whoever is within range, stays keepAway off. */
+  toast: { range: 9, keepAway: 4.5, every: 2.4, flightTime: 0.8, startY: 1.4, gravity: 22, radius: 0.65, dmg: 7, kb: 5.5 },
+  /** Soap: friction-free time after a hit. */
+  soapSlide: { time: 0.7 },
+  /** Vacuum: pull (acceleration for mass 1) on everyone in the cone in front of it. */
+  suck: { range: 5, arcDeg: 80, duration: 1.8, every: 4.5, pull: 26 },
+  /** Jelly: share of the knockback given back, at most maxKb; only to those close by. */
+  jelly: { share: 0.45, maxKb: 6, range: 2.6 },
+  /** Ninja: teleports to `behind` past the target when it is farther than `from`. */
+  teleport: { from: 1.8, range: 9, behind: 1.25, every: 4 },
+  /** Cactus: pause between pricks. */
+  prick: { cooldown: 1 },
+  /** Microwave: starts the countdown this close, blast radius. */
+  blast: { trigger: 2.6, radius: 2.5, countdown: 1.3, every: 4.5 },
+  /** Watermelon: splits at this wetness; the halves jump apart. */
+  split: { wetness: 60, kb: 5 },
   /** Cockroach: runs away once this wet. */
   flee: { wetness: 35 },
   reward: { knockout: 4, flush: 8, comboWindow: 3, perLevel: 0.05 },

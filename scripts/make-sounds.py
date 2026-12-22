@@ -211,6 +211,19 @@ for i, v in enumerate(VOICE):
         parts += [(0, 0.35 * voice(0.12, 330, 420, 'i', 0, 0.01, 0.1, nasal=1)), (BEAT / 2, 0.35 * voice(0.12, 420, 330, 'o', 0, 0.01, 0.1, nasal=1))]
     add(f'beat{i}', fade(mix(*parts), 10), 0.62)
 
+# ---- newcomers (added last: the clips above come out the same as before)
+ding = lambda d: (tone(d, 2093, 2093, (1, 0.1, 0.35, 0.05, 0.2), 0.001, d / 3) + 0.6 * tone(d, 2637, 2637, (1, 0, 0.3), 0.001, d / 4))
+add('toast', mix(0.5 * noise(0.05, 1800, 900, 1.8, 0.001, 0.012), 0.6 * tone(0.16, 280, 760, (1, 0.5, 0.2), 0.002, 0.06), (0.02, 0.35 * ding(0.35))), 0.5)
+add('crunch', mix(*[(0.012 * i + 0.01 * rng.random(), (1 - i / 14) * noise(0.03, 1500 + 2500 * rng.random(), 1200, 2, 0.0005, 0.008)) for i in range(13)]), 0.45)
+t = T(1.7)
+add('suck', mix(noise(1.7, 500, 1700, 1.8, 0.25, 1.2) * (0.8 + 0.2 * np.sin(2 * np.pi * 31 * t)), 0.4 * tone(1.7, 110, 260, (1, 0.6, 0.4, 0.3), 0.3, 1.5)) * np.minimum(1, (1.7 - t) / 0.25), 0.4)
+add('jelly', mix(tone(0.42, 150, 330, (1, 0.35), 0.004, 0.16, vib=0.16), 0.4 * bubbles(0.3, 8, 260, 800)), 0.55)
+add('poof', room(mix(noise(0.32, 700, 3000, 1.8, 0.004, 0.08), 0.45 * tone(0.25, 900, 2200, (1, 0.2), 0.004, 0.06)), 0.2), 0.5)
+add('prick', mix(0.5 * noise(0.02, 5000, 4000, 2, 0.0004, 0.005), (0.01, voice(0.2, 520, 900, 'i', 0.02, 0.006, 0.09, nasal=0.4))), 0.45)
+add('countdown', mix(*[(at, 0.8 * tone(0.07, 1760, 1760, (1, 0.3, 0.3), 0.002, 0.04)) for at in (0, 0.3, 0.57, 0.79, 0.96, 1.08, 1.17, 1.24)]), 0.4)
+add('boom', room(mix(ding(0.8), (0.02, tone(0.6, 120, 32, (1, 0.5), 0.002, 0.18)), (0.02, 0.8 * noise(0.7, 1400, 250, 2.4, 0.002, 0.17))), 0.25), 0.85)
+add('splat', room(mix(noise(0.25, 1300, 400, 2.2, 0.002, 0.05), 0.8 * tone(0.18, 240, 70, decay=0.05), (0.04, 0.6 * bubbles(0.35, 22, 250, 1300))), 0.15), 0.65)
+
 # ---- one file. It opens with a click at MARK: players find it to cancel the delay mp3 decoders add.
 MARK = 0.05
 GAP = 0.08

@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { RING, edgeSide, newFrame, ringFrame, ringPos, surfaceSlope, surfaceY } from '../arena/ring';
 import { CAMERA } from '../config/camera';
+import { ARENAS, type ArenaDef } from '../config/arenas';
 import { QUALITY } from '../config/quality';
 import { BALANCE } from '../config/balance';
 import { STAGES } from '../entities/player/stages';
@@ -30,6 +31,16 @@ import {
   buildSpeaker,
   buildRubber,
   buildSock,
+  buildCactus,
+  buildJelly,
+  buildMelon,
+  buildMelonHalf,
+  buildMicrowave,
+  buildNinja,
+  buildSoap,
+  buildToast,
+  buildToaster,
+  buildVacuum,
   type CharParts,
 } from './characters';
 import { bakeStill } from './bake';
@@ -49,6 +60,15 @@ const BUILDERS: Record<Fighter['kind'], () => CharParts> = {
   roach: buildRoach,
   qtip: buildQtip,
   plug: buildPlug,
+  toaster: buildToaster,
+  soap: buildSoap,
+  vacuum: buildVacuum,
+  jelly: buildJelly,
+  ninja: buildNinja,
+  cactus: buildCactus,
+  microwave: buildMicrowave,
+  melon: buildMelon,
+  melonHalf: buildMelonHalf,
   boss: buildShkibidon,
   speaker: buildSpeaker,
   duckling: buildDuckling,
@@ -61,7 +81,6 @@ interface DuckView {
 
 /** Disco palette: fully saturated, club-bright. */
 const DISCO = [0xff0090, 0x00e5ff, 0xffe600, 0x2bff4a, 0xff5a00, 0x8c1aff];
-const SKY = 0xbfe9ff;
 const DISCO_SKY = 0x1a0633;
 
 interface CharView extends Rig {
@@ -97,7 +116,8 @@ export class GameRenderer {
   readonly scene = new THREE.Scene();
   readonly camera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0.1, 300);
   readonly particles: Particles;
-  readonly toilet: ToiletView;
+  toilet!: ToiletView;
+  private arena!: ArenaDef;
   private readonly gl: THREE.WebGLRenderer;
   private readonly views = new Map<number, CharView>();
   private readonly rigs = new RigPool();
@@ -137,6 +157,11 @@ export class GameRenderer {
   private readonly spitViews = new Map<number, { blob: THREE.Mesh; marker: THREE.Mesh }>();
   private readonly spitGeo = new THREE.SphereGeometry(0.32, 14, 10);
   private readonly spitMat = new THREE.MeshToonMaterial({ color: 0x3fd0ff, emissive: 0x0a4a66 });
+  private readonly toastMesh = bakeStill(buildToast());
+  private readonly toastMarkerMat = new THREE.MeshBasicMaterial({ color: 0xff8a1f, transparent: true, opacity: 0.85, depthWrite: false });
+  /** Where a microwave is about to blow up. */
+  private readonly blastViews: THREE.Mesh[] = [];
+  private readonly blastMat = new THREE.MeshBasicMaterial({ color: 0xff3a1f, transparent: true, opacity: 0.8, depthWrite: false });
   private readonly spitMarkerMat = new THREE.MeshBasicMaterial({ color: 0x3fb0ff, transparent: true, opacity: 0.85, depthWrite: false });
   private readonly markerMat = new THREE.MeshBasicMaterial({ color: 0xff3d6e, transparent: true, opacity: 0.8, depthWrite: false });
   /** Speaker sound waves: a warning circle on the rim, then a ring that shoots outward. */
@@ -158,7 +183,7 @@ export class GameRenderer {
   private readonly sun: THREE.DirectionalLight;
   /** Coloured party spotlights circling the rim; always in the scene (intensity 0) so shaders never recompile. */
   private readonly partyLights: THREE.PointLight[] = [];
-  private readonly sky = new THREE.Color(SKY);
+  private readonly sky = new THREE.Color();
   private readonly tmpColor = new THREE.Color();
   private punch = 0;
   private dancing = false;
@@ -193,7 +218,7 @@ export class GameRenderer {
 
     this.placeCamera(0);
 
-    this.toilet = buildToilet(this.scene, t('lid.sign'));
+    this.setArena(ARENAS[0]);
     this.particles = new Particles(this.scene);
     this.brush = buildBrush();
     this.brush.root.visible = false;
@@ -209,6 +234,31 @@ export class GameRenderer {
     this.scene.add(this.disco);
     this.resize();
     window.addEventListener('resize', () => this.resize());
+  }
+
+  /** Rebuild the toilet and everything around it in another look. */
+  setArena(def: ArenaDef): void {
+    if (this.arena === def) return;
+    this.toilet?.dispose();
+    this.arena = def;
+    this.toilet = buildToilet(this.scene, t('lid.sign'), def);
+    this.sky.set(def.sky);
+  }
+
+  /** Colour of the drops when something falls into the bowl. */
+  get splashColor(): number {
+    return this.arena.splash;
+  }
+
+  /** Snow, bubbles, sparks: whatever floats around this arena. */
+  private drift(dt: number): void {
+    const D = this.arena.drift;
+    if (!D || dt <= 0 || Math.random() > dt * D.rate) return;
+    const a = Math.random() * Math.PI * 2;
+    const r = 0.3 + Math.random() * 1.3;
+    const y = D.grav < 0 ? RING.floorY + 2 + Math.random() * 6 : 3 + Math.random() * 4;
+    const c = D.colors[Math.floor(Math.random() * D.colors.length)];
+    this.particles.burst(Math.cos(a) * r * RING.A, y, Math.sin(a) * r * RING.B, 1, c, { speed: 0.6, up: 0.3, size: D.size, life: 3, grav: D.grav });
   }
 
   /** 0..1: share of the full resolution to draw at. */
@@ -424,9 +474,11 @@ export class GameRenderer {
     this.syncGuardRing(world, alpha);
     this.syncLaser(world);
     this.syncSpits(world);
+    this.syncBlasts(world, dt);
     this.syncSpeakers(world);
     this.syncHazards(world, dt);
     this.toilet.update(dt, this.time, this.camAz);
+    this.drift(dt);
     this.particles.update(dt);
   }
 
@@ -536,26 +588,58 @@ export class GameRenderer {
       seen.add(sp.id);
       let v = this.spitViews.get(sp.id);
       if (!v) {
-        const blob = new THREE.Mesh(this.spitGeo, this.spitMat);
-        const marker = new THREE.Mesh(this.markerGeo, this.spitMarkerMat);
+        const toast = sp.kind === 'toast';
+        const blob = toast ? this.toastMesh.clone() : new THREE.Mesh(this.spitGeo, this.spitMat);
+        const marker = new THREE.Mesh(this.markerGeo, toast ? this.toastMarkerMat : this.spitMarkerMat);
         marker.rotation.x = -Math.PI / 2;
         const fr = ringFrame(sp.tx, sp.tz, this.frame);
         marker.position.set(sp.tx, (Math.abs(fr.d) <= RING.halfWidth + 0.3 ? surfaceY(fr.d) : RING.waterY) + 0.05, sp.tz);
-        marker.scale.setScalar(0.9);
         this.scene.add(blob, marker);
         v = { blob, marker };
         this.spitViews.set(sp.id, v);
       }
       v.blob.position.set(sp.x, sp.y, sp.z);
-      const sq = 1 + Math.sin(this.time * 30 + sp.id) * 0.12;
-      v.blob.scale.set(sq, 2 - sq, sq);
-      v.marker.scale.setScalar(0.9 * (1 + Math.sin(this.time * 16) * 0.1));
+      if (sp.kind === 'toast') v.blob.rotation.set(this.time * 11 + sp.id, sp.id, 0);
+      else {
+        const sq = 1 + Math.sin(this.time * 30 + sp.id) * 0.12;
+        v.blob.scale.set(sq, 2 - sq, sq);
+      }
+      v.marker.scale.setScalar((sp.kind === 'toast' ? BALANCE.toast.radius : BOSS.spit.radius) * (1 + Math.sin(this.time * 16) * 0.1));
     }
     for (const [id, v] of this.spitViews) {
       if (seen.has(id)) continue;
       this.scene.remove(v.blob, v.marker);
       this.spitViews.delete(id);
     }
+  }
+
+  /** Newcomers' tricks: the microwave's danger circle, dust flying into the vacuum. */
+  private syncBlasts(world: World, dt: number): void {
+    let n = 0;
+    for (const f of world.fighters) {
+      if (f.state !== 'active' || f.ai.actT <= 0) continue;
+      if (f.kind === 'microwave') {
+        let m = this.blastViews[n];
+        if (!m) {
+          m = new THREE.Mesh(this.markerGeo, this.blastMat);
+          m.rotation.x = -Math.PI / 2;
+          this.scene.add(m);
+          this.blastViews.push(m);
+        }
+        n++;
+        const k = 1 - f.ai.actT / BALANCE.blast.countdown;
+        m.visible = true;
+        m.position.set(f.x, 0.08, f.z);
+        m.scale.setScalar(BALANCE.blast.radius * f.scale * (1 + Math.sin(this.time * (12 + k * 40)) * 0.05));
+      } else if (f.kind === 'vacuum' && Math.random() < dt * 60) {
+        const S = BALANCE.suck;
+        const a = f.facing + (Math.random() - 0.5) * ((S.arcDeg * Math.PI) / 180);
+        const r = f.radius + 0.4 + Math.random() * (S.range - 1);
+        const y = f.y + 0.5;
+        this.particles.stream(f.x + Math.cos(a) * r, y + (Math.random() - 0.3) * 0.6, f.z + Math.sin(a) * r, f.x, y, f.z, 0.35, 0xe6eeff, 0.09);
+      }
+    }
+    for (let i = n; i < this.blastViews.length; i++) this.blastViews[i].visible = false;
   }
 
   private syncDucks(world: World): void {
@@ -627,7 +711,7 @@ export class GameRenderer {
       this.gl.domElement.style.filter = `saturate(${(1 + 0.9 * k).toFixed(2)}) contrast(${(1 + 0.12 * k).toFixed(2)})`;
       // Sky goes dark purple with a flash of colour on every beat.
       const flash = 1 - (this.time * 4.5 - beat);
-      this.sky.set(SKY).lerp(this.tmpColor.set(DISCO_SKY), k).lerp(this.discoColor, 0.35 * k * flash * flash);
+      this.sky.set(this.arena.sky).lerp(this.tmpColor.set(DISCO_SKY), k).lerp(this.discoColor, 0.35 * k * flash * flash);
       for (let i = 0; i < this.partyLights.length; i++) {
         const l = this.partyLights[i];
         const a = this.time * (1.4 + i * 0.3) + (i * Math.PI * 2) / this.partyLights.length;
@@ -650,7 +734,7 @@ export class GameRenderer {
       this.sun.color.set(0xffffff);
       this.sun.intensity = 2.2;
       this.gl.domElement.style.filter = '';
-      this.sky.set(SKY);
+      this.sky.set(this.arena.sky);
       for (const l of this.partyLights) l.intensity = 0;
       this.toilet.setDisco(0, this.discoColor);
     }
@@ -671,7 +755,7 @@ export class GameRenderer {
       for (let i = 0; i < 4; i++) {
         const a = Math.random() * Math.PI * 2;
         const q = ringPos(a, (Math.random() - 0.5) * 3.4);
-        this.particles.burst(q.x, 0.25, q.z, 1, Math.random() < 0.6 ? 0x5fe0ff : 0xffffff, { speed: 1.5, up: 2.5, size: 0.17, life: 0.5 });
+        this.particles.burst(q.x, 0.25, q.z, 1, Math.random() < 0.6 ? this.arena.splash : 0xffffff, { speed: 1.5, up: 2.5, size: 0.17, life: 0.5 });
       }
       this.addShake(dt * 2.6);
     }
@@ -922,6 +1006,12 @@ export class GameRenderer {
       v.armR.rotation.x = 2.4;
       v.armL.rotation.x = 2.0;
     }
+    if (f.kind === 'cactus' && active && hurt === 0) {
+      // Come here!
+      v.armL.rotation.x = v.armR.rotation.x = -1.35 + Math.sin(t * 6 + f.id) * 0.12;
+      v.armL.rotation.z = -0.75;
+      v.armR.rotation.z = 0.75;
+    }
     if (dashK > 0 && atk < 0) {
       v.armL.rotation.x = v.armR.rotation.x = 1.3 * dashK + 0.3;
       v.armL.rotation.z = -0.35 - 0.7 * dashK;
@@ -960,6 +1050,12 @@ export class GameRenderer {
 
     // ---- squash & stretch ----
     v.squash = Math.max(0, v.squash - dt * 5);
+    if (f.kind === 'jelly' && active) {
+      // Never stands still, and shakes like mad after a hit.
+      const k = 0.05 + 0.16 * Math.min(1, v.squash + hurt);
+      const w = Math.sin(t * (9 + 16 * k) + f.id);
+      v.body.scale.set(1 + w * k, 1 - w * k, 1 + w * k);
+    } else if (f.kind === 'microwave' && f.ai.actT > 0 && active) v.body.rotation.z = Math.sin(t * 55) * 0.07;
     const stretch = airborne ? clamp(Math.abs(v.vy) * 0.022, 0, 0.28) : 0;
     let sx = (1 + 0.28 * v.squash) * (1 - stretch * 0.45);
     let sy = (1 - 0.38 * v.squash) * (1 + stretch);
@@ -981,6 +1077,7 @@ export class GameRenderer {
     const party = this.discoK > 0.02 && f.kind !== 'player';
     const glow = v.material.emissive;
     if (burning) glow.setRGB(0.5 + Math.sin(t * 40) * 0.2, 0.15, 0);
+    else if (f.kind === 'microwave' && f.ai.actT > 0 && active) glow.setRGB(0.55 + Math.sin(t * (14 + 26 * (1 - f.ai.actT / BALANCE.blast.countdown))) * 0.45, 0.05, 0);
     else if (party && flash === 0) glow.set(DISCO[(Math.floor(t * 4.5) + f.id) % DISCO.length]).multiplyScalar(0.45 * this.discoK);
     else glow.setRGB(flash, flash * 0.2, flash * 0.2);
     if (burning && active) {

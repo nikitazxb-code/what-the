@@ -100,6 +100,15 @@ export class Sfx {
   event = () => this.play('event');
   quack = () => this.play('quack', { vary: 0.12 });
   click = () => this.play('click');
+  toast = () => this.play('toast', { vary: 0.06 });
+  crunch = () => this.play('crunch', { vary: 0.1 });
+  suck = () => this.play('suck', { vary: 0.04 });
+  jelly = () => this.play('jelly', { vary: 0.12 });
+  poof = () => this.play('poof', { vary: 0.08 });
+  prick = () => this.play('prick', { vary: 0.08 });
+  countdown = () => this.play('countdown');
+  boom = () => this.play('boom', { vary: 0.05 });
+  splat = () => this.play('splat', { vary: 0.08 });
 }
 
 /** When the click at the very start of the file is really heard. */

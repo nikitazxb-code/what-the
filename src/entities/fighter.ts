@@ -3,7 +3,7 @@ import { BOSS } from '../config/bosses';
 import { ENEMIES, GIANT } from '../config/enemies';
 import type { Side } from '../arena/ring';
 
-export type EnemyKind = 'banana' | 'match' | 'dumpling' | 'crumb' | 'sock' | 'pickle' | 'rubber' | 'roach' | 'qtip' | 'plug';
+export type EnemyKind = 'banana' | 'match' | 'dumpling' | 'crumb' | 'sock' | 'pickle' | 'rubber' | 'roach' | 'qtip' | 'plug' | 'toaster' | 'soap' | 'vacuum' | 'jelly' | 'ninja' | 'cactus' | 'microwave' | 'melon' | 'melonHalf';
 /**
  * 'boss': Shkibidon (see config/bosses.ts, entities/bosses/). 'speaker': its loudspeaker, a breakable prop.
  * 'duckling': the rubber duck to protect (guardDuck levels).
@@ -120,7 +120,7 @@ export interface Fighter {
   /** Hits left (speakers only). */
   hp: number;
   spawn: SpawnArc | null;
-  ai: { peelTimer: number; wanderDir: number; panicT: number; panicCd: number; panicDir: number; turnT: number; springCd: number; lunging: boolean };
+  ai: { peelTimer: number; wanderDir: number; panicT: number; panicCd: number; panicDir: number; turnT: number; springCd: number; lunging: boolean; /** Special move under way: seconds left (vacuum sucking, microwave counting down). */ actT: number };
 }
 
 let nextId = 1;
@@ -202,6 +202,7 @@ export function createFighter(kind: FighterKind, name: string, giant = false): F
       turnT: 0,
       springCd: 0,
       lunging: false,
+      actT: 0,
     },
   };
 }

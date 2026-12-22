@@ -65,6 +65,15 @@ export class Particles {
     if (this.mesh.instanceColor) this.mesh.instanceColor.needsUpdate = true;
   }
 
+  /** One speck that flies straight from here to there in `life` seconds. */
+  stream(x: number, y: number, z: number, tx: number, ty: number, tz: number, life: number, color: THREE.ColorRepresentation, size: number): void {
+    const p = this.items[this.next];
+    this.mesh.setColorAt(this.next, this.color.set(color));
+    this.next = (this.next + 1) % this.count;
+    Object.assign(p, { x, y, z, vx: (tx - x) / life, vy: (ty - y) / life, vz: (tz - z) / life, life, max: life, size, grav: 0, rot: 0 });
+    if (this.mesh.instanceColor) this.mesh.instanceColor.needsUpdate = true;
+  }
+
   update(dt: number): void {
     for (let i = 0; i < this.count; i++) {
       const p = this.items[i];

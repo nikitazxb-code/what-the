@@ -1,6 +1,6 @@
 import { BALANCE } from '../../config/balance';
 import { ENEMIES, type EnemyDef } from '../../config/enemies';
-import { MEAN_R, RING } from '../../arena/ring';
+import { MEAN_R, RING, ringPos } from '../../arena/ring';
 import { dirTo, distance, inArc, wrapAngle } from '../../combat/combat';
 import type { EnemyKind, Fighter } from '../fighter';
 import type { World } from '../../core/World';
@@ -33,6 +33,8 @@ export function updateEnemy(w: World, f: Fighter, dt: number): void {
     panicRun(w, f, dt);
     return;
   }
+
+  if (f.ai.actT > 0 && updateSpecial(w, f, def, dt)) return;
 
   if (f.stun > 0) {
     f.windupT = 0;
@@ -72,8 +74,9 @@ export function updateEnemy(w: World, f: Fighter, dt: number): void {
   }
 
   const dist = distance(f, p);
+  if (f.abilityCd <= 0 && startSpecial(w, f, def, p, dist)) return;
   const reach = def.lunges ? BALANCE.lunge.range : f.radius + p.radius + def.attackRange * f.scale;
-  if (dist < reach && f.attackCd <= 0) {
+  if (dist < reach && f.attackCd <= 0 && !def.prickly) {
     const d = dirTo(f, p);
     f.facing = Math.atan2(d.z, d.x);
     f.windupT = def.windup;
@@ -96,9 +99,86 @@ export function updateEnemy(w: World, f: Fighter, dt: number): void {
     az /= l;
   }
   const c = centreLine(f, 1);
-  const stopDist = f.radius + p.radius + 0.25;
+  // The cactus walks right into your arms; the toaster prefers to stay out of reach.
+  const stopDist = def.prickly ? 0 : def.shoots ? BALANCE.toast.keepAway : f.radius + p.radius + 0.25;
   if (dist > stopDist) move(f, ax + c.x, az + c.z, f.speed);
   else f.facing = Math.atan2(p.z - f.z, p.x - f.x);
+}
+
+/** Special moves run on their own clock (abilityCd). True: a move has started, nothing else this step. */
+function startSpecial(w: World, f: Fighter, def: EnemyDef, p: Fighter, dist: number): boolean {
+  if (def.shoots && dist < BALANCE.toast.range) {
+    f.abilityCd = BALANCE.toast.every * (0.8 + w.rng() * 0.4);
+    f.facing = Math.atan2(p.z - f.z, p.x - f.x);
+    f.throwT = BALANCE.plane.throwDuration;
+    w.spitAt(f, p, 'toast');
+    return true;
+  }
+  if (def.sucks && dist < BALANCE.suck.range) {
+    f.abilityCd = BALANCE.suck.every;
+    f.ai.actT = BALANCE.suck.duration;
+    w.bus.emit('suck', { fighter: f });
+    return true;
+  }
+  if (def.blasts && dist < BALANCE.blast.trigger) {
+    f.abilityCd = BALANCE.blast.every;
+    f.ai.actT = BALANCE.blast.countdown;
+    w.bus.emit('blastCharge', { fighter: f });
+    return true;
+  }
+  if (def.teleports && dist > BALANCE.teleport.from && dist < BALANCE.teleport.range) {
+    const T = BALANCE.teleport;
+    f.abilityCd = T.every * (0.8 + w.rng() * 0.4);
+    const from = { x: f.x, y: f.y, z: f.z };
+    // Behind the target's back, along the rim.
+    const side = Math.sign(Math.cos(p.facing) * p.rnz - Math.sin(p.facing) * p.rnx) || 1;
+    const to = ringPos(p.rt + (side * (T.behind + p.radius)) / MEAN_R, Math.max(-1, Math.min(1, p.rd)));
+    f.x = f.px = to.x;
+    f.z = f.pz = to.z;
+    f.vx = f.vz = f.mx = f.mz = 0;
+    f.facing = Math.atan2(p.z - f.z, p.x - f.x);
+    f.windupT = def.windup;
+    w.bus.emit('teleport', { fighter: f, ...from });
+    return true;
+  }
+  return false;
+}
+
+/** A special move under way. True: the enemy does nothing else meanwhile. */
+function updateSpecial(w: World, f: Fighter, def: EnemyDef, dt: number): boolean {
+  if (def.blasts) {
+    // The countdown does not care about being hit: punch the microwave into the crowd.
+    f.ai.actT -= dt;
+    if (f.ai.actT > 0) return true;
+    f.ai.actT = 0;
+    w.bus.emit('blast', { fighter: f });
+    const R = BALANCE.blast.radius * f.scale;
+    for (const o of [...w.fighters]) {
+      if (o === f || o.state !== 'active' || distance(f, o) > R + o.radius) continue;
+      w.hit(f, o, def.dmg, def.baseKb, dirTo(f, o));
+    }
+    return true;
+  }
+  if (f.stun > 0) {
+    // A good slap switches the vacuum off.
+    f.ai.actT = 0;
+    return false;
+  }
+  f.ai.actT = Math.max(0, f.ai.actT - dt);
+  const p = w.targetOf(f);
+  if (p.state === 'active') f.facing += wrapAngle(Math.atan2(p.z - f.z, p.x - f.x) - f.facing) * Math.min(1, dt * 4);
+  const S = BALANCE.suck;
+  for (const o of w.fighters) {
+    if (o === f || o.state !== 'active' || o.kind === 'boss' || o.kind === 'speaker') continue;
+    if (distance(f, o) < f.radius + o.radius + 0.1 || !inArc(f, o, S.range, S.arcDeg)) continue;
+    // Along the rim only: it must not drag anyone over the edge.
+    const k = ((S.pull * dt) / Math.max(0.6, o.mass)) * (Math.sign(wrapAngle(f.rt - o.rt)) || 1);
+    o.vx -= o.rnz * k;
+    o.vz += o.rnx * k;
+  }
+  // Got you: end the pull with a bump.
+  if (p.state === 'active' && distance(f, p) < f.radius + p.radius + 0.3) f.ai.actT = 0;
+  return true;
 }
 
 /** End of the wind-up: slap, or (sock) launch into a lunge toward the player. */

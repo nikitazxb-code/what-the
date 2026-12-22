@@ -2,6 +2,7 @@ import { Quality } from './Quality';
 import { createAds } from '../ads';
 import type { AdService, RewardedPlacement } from '../ads/AdService';
 import { RING } from '../arena/ring';
+import { arenaFor, isNewArena } from '../config/arenas';
 import { BALANCE } from '../config/balance';
 import { AudioEngine } from '../audio/AudioEngine';
 import { MuteState } from '../audio/MuteState';
@@ -10,7 +11,7 @@ import { Sfx } from '../audio/Sfx';
 import { enemyName } from '../entities/enemies/nameGenerator';
 import { FxText } from '../fx/FxText';
 import { t, tRandom } from '../i18n';
-import { getLevel, levelReward } from '../levels/levels';
+import { getLevel, levelReward, newcomer } from '../levels/levels';
 import type { PlatformSDK } from '../platform/PlatformSDK';
 import type { SaveData } from '../platform/save';
 import { addXp, levelXp, skillsOpenedAt, stageForLevel, stageHas, xpToNext } from '../entities/player/stages';
@@ -245,6 +246,7 @@ export class Game {
     const { boss, type, id } = this.world.level;
     this.platform.levelEvent('level_started', id);
     if (boss) this.fx.banner(this.bossName(), 'boss');
+    else if (isNewArena(id)) this.fx.banner(t(`arena.${arenaFor(id).id}`), 'event');
     else this.fx.banner(type ? t(`type.${type}`) : t('intro', { n: id }), 'intro');
   }
 
@@ -311,6 +313,7 @@ export class Game {
     const stage = stageForLevel(this.save.heroLevel).n;
     this.world = new World(getLevel(this.save.level), this.bus, { nameFor: enemyName, player: computePlayerStats(this.save.stats), stage });
     this.input.setSkills(stageHas(stage, 'dash'), stageHas(stage, 'plane'));
+    this.renderer.setArena(arenaFor(this.save.level));
     this.bindEvents();
     this.quality.restart();
     this.acc = 0;
@@ -415,9 +418,16 @@ export class Game {
       this.sfx.dash();
       parts.burst(f.x, f.y + 0.2, f.z, 6, 0xffffff, { speed: 2, up: 1, size: 0.06, life: 0.4 });
     });
+    let fresh = newcomer(this.world.level.id);
     b.on('spawn', ({ fighter: f }) => {
       this.sfx.pop();
-      if (f.y <= RING.waterY + 0.5) parts.burst(f.x, RING.waterY + 0.1, f.z, 14, 0x7fe3f0, { speed: 2.5, up: 5, size: 0.1 });
+      if (f.kind === fresh) {
+        // First time on stage: say its name out loud.
+        fresh = undefined;
+        this.sfx.event();
+        this.fx.banner(t(`debut.${f.kind}`), 'event');
+      }
+      if (f.y <= RING.waterY + 0.5) parts.burst(f.x, RING.waterY + 0.1, f.z, 14, r.splashColor, { speed: 2.5, up: 5, size: 0.1 });
     });
     b.on('stomp', ({ fighter: f }) => {
       this.sfx.thud();
@@ -436,7 +446,7 @@ export class Game {
       this.sfx.splash();
       this.sfx.bossHonk();
       r.addShake(0.4);
-      parts.burst(0, RING.waterY + 0.2, 0, 40, 0x6fdcee, { speed: 5, up: 10, size: 0.14, life: 1 });
+      parts.burst(0, RING.waterY + 0.2, 0, 40, r.splashColor, { speed: 5, up: 10, size: 0.14, life: 1 });
       this.fx.banner(this.bossName(), 'boss');
       void f;
     });
@@ -503,7 +513,41 @@ export class Game {
       for (const c of [0x6a3fd6, 0xffe14d, 0x1d1424]) parts.burst(f.x, f.y + 0.8, f.z, 10, c, { speed: 5, up: 5, size: 0.14, life: 0.7 });
       if (left === 0 && this.world.ultT <= 0 && !this.world.boss?.flushed) this.fx.banner(t('fx.bossOpen'), 'event');
     });
-    b.on('spit', () => this.sfx.spit());
+    b.on('spit', ({ spit }) => (spit.kind === 'toast' ? this.sfx.toast() : this.sfx.spit()));
+    b.on('suck', ({ fighter: f }) => {
+      this.sfx.suck();
+      this.popAt(tRandom('fx.suck'), f.x, f.y + 1.6, f.z, 'slip');
+    });
+    b.on('jelly', ({ fighter: f }) => {
+      this.sfx.jelly();
+      this.popAt(tRandom('fx.jelly'), f.x, f.y + 1.6, f.z, 'slip');
+      parts.burst(f.x, f.y + 0.6, f.z, 8, 0x5fe08a, { speed: 3, up: 3, size: 0.08, life: 0.45 });
+    });
+    b.on('teleport', ({ fighter: f, x, y, z }) => {
+      this.sfx.poof();
+      parts.burst(x, y + 0.6, z, 14, 0xff4d3a, { speed: 2.5, up: 2, size: 0.12, life: 0.45, grav: 2 });
+      parts.burst(f.x, f.y + 0.6, f.z, 12, 0x4a4358, { speed: 2.5, up: 2, size: 0.13, life: 0.45, grav: 0 });
+      this.popAt(tRandom('fx.ninja'), f.x, f.y + 1.7, f.z, 'panic');
+    });
+    b.on('prick', ({ fighter: f }) => {
+      this.sfx.prick();
+      this.popAt(tRandom('fx.hug'), f.x, f.y + 1.8, f.z, 'slip');
+    });
+    b.on('blastCharge', () => this.sfx.countdown());
+    b.on('blast', ({ fighter: f }) => {
+      this.sfx.boom();
+      r.addShake(0.35);
+      r.addPunch(0.05);
+      for (const c of [0xff7a1a, 0xffd23f, 0xffffff]) parts.burst(f.x, f.y + 0.5, f.z, 16, c, { speed: 8, up: 3, size: 0.15, life: 0.45, grav: 4 });
+      this.popAt(t('fx.ding'), f.x, f.y + 1.8, f.z, 'crit');
+    });
+    b.on('split', ({ fighter: f }) => {
+      this.sfx.splat();
+      r.addShake(0.25);
+      parts.burst(f.x, f.y + 0.7, f.z, 22, 0xff4d5e, { speed: 4, up: 5, size: 0.12, life: 0.7 });
+      parts.burst(f.x, f.y + 0.7, f.z, 8, 0x1d1424, { speed: 4, up: 5, size: 0.05, life: 0.7 });
+      this.popAt(t('fx.split'), f.x, f.y + 1.8, f.z, 'strong');
+    });
     b.on('bossLaser', ({ firing }) => {
       if (!firing) {
         this.sfx.laserCharge();
@@ -512,9 +556,14 @@ export class Game {
       this.sfx.laserFire();
       r.addShake(0.3);
     });
-    b.on('spitLand', ({ x, y, z }) => {
+    b.on('spitLand', ({ x, y, z, kind }) => {
+      if (kind === 'toast') {
+        this.sfx.crunch();
+        parts.burst(x, y + 0.1, z, 12, 0xd9964a, { speed: 3.5, up: 4, size: 0.08, life: 0.5 });
+        return;
+      }
       this.sfx.splash();
-      parts.burst(x, y + 0.1, z, 18, 0x6fdcee, { speed: 4, up: 5, size: 0.11, life: 0.6 });
+      parts.burst(x, y + 0.1, z, 18, r.splashColor, { speed: 4, up: 5, size: 0.11, life: 0.6 });
     });
     b.on('shield', ({ fighter: f, up }) => {
       if (up) {
@@ -566,7 +615,7 @@ export class Game {
     });
     b.on('splash', ({ x, z }) => {
       this.sfx.splash();
-      parts.burst(x, RING.waterY + 0.1, z, 26, 0x6fdcee, { speed: 4, up: 7, size: 0.12, life: 0.8 });
+      parts.burst(x, RING.waterY + 0.1, z, 26, r.splashColor, { speed: 4, up: 7, size: 0.12, life: 0.8 });
       parts.burst(x, RING.waterY + 0.1, z, 10, 0xffffff, { speed: 3, up: 8, size: 0.08, life: 0.7 });
     });
     b.on('flush', ({ fighter: f, combo, coins }) => {

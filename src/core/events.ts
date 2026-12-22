@@ -27,9 +27,12 @@ export interface Plane {
   target: number | null;
 }
 
-/** Water blob spat by the boss: a lob that lands on a marked spot. */
+/** A lob that lands on a marked spot: a water blob of the boss or a slice of toast. */
 export interface Spit {
   id: number;
+  kind: 'water' | 'toast';
+  /** The enemy that threw it; null: the boss (hurts everybody else alike). */
+  owner: Fighter | null;
   x: number;
   y: number;
   z: number;
@@ -97,7 +100,20 @@ export type GameEvents = {
   /** left: speakers still standing (0 = the boss is open). */
   speakerBroken: { fighter: Fighter; left: number };
   spit: { spit: Spit };
-  spitLand: { x: number; y: number; z: number };
+  spitLand: { x: number; y: number; z: number; kind: Spit['kind'] };
+  /** Vacuum switched on. */
+  suck: { fighter: Fighter };
+  /** Jelly gave a hit back. */
+  jelly: { fighter: Fighter };
+  /** Ninja vanished from here (and is already behind its target). */
+  teleport: { fighter: Fighter; x: number; y: number; z: number };
+  /** Cactus pricked someone. */
+  prick: { fighter: Fighter };
+  /** Microwave: the countdown is on / it blew up. */
+  blastCharge: { fighter: Fighter };
+  blast: { fighter: Fighter };
+  /** Watermelon fell apart. */
+  split: { fighter: Fighter };
   /** Player's softness bubble regrew / swallowed a hit. */
   shield: { fighter: Fighter; up: boolean };
   ultReady: Record<string, never>;

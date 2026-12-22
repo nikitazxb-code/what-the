@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import type { StageDef } from '../entities/player/stages';
 import { outlined, outlinedScaled, toon } from './materials';
 import { buildDuck } from './toilet';
@@ -826,6 +827,311 @@ export function buildPlug(): CharParts {
   brows(body, 0.5, 0.37, 0.12, 0.12);
   body.add(mouth(0.22, 0.33, false, 0.07));
   return rig(body, { bodyY: 0.14, armY: 0.4, armX: 0.42, legX: 0.15, legH: 0.14, shoe: 0xffd23f, flashMats: [rubber], labelY: 1.25 });
+}
+
+/** One slice of toast, standing: crust and crumb. */
+function toastSlice(size = 1): THREE.Group {
+  const g = new THREE.Group();
+  g.add(outlined(new RoundedBoxGeometry(0.42 * size, 0.42 * size, 0.1 * size, 2, 0.05 * size), toon(0xb8702f), 0.018));
+  for (const s of [-1, 1]) {
+    const crumb = new THREE.Mesh(new RoundedBoxGeometry(0.33 * size, 0.33 * size, 0.02, 1, 0.01), toon(0xf6cf86));
+    crumb.position.z = s * 0.05 * size;
+    g.add(crumb);
+  }
+  return g;
+}
+
+/** Toast in flight. */
+export function buildToast(): THREE.Group {
+  return toastSlice(1.7);
+}
+
+/** Toaster with Legs: chrome, two slices sticking out, a lever on the side. */
+export function buildToaster(): CharParts {
+  const body = new THREE.Group();
+  const shell = toon(0xc9d6e6);
+  const box = outlined(new RoundedBoxGeometry(0.9, 0.62, 0.52, 3, 0.14), shell, 0.022);
+  box.position.y = 0.36;
+  body.add(box);
+  const base = outlined(new RoundedBoxGeometry(0.94, 0.12, 0.56, 2, 0.05), toon(0xff5b6e), 0.018);
+  base.position.y = 0.08;
+  body.add(base);
+  for (const z of [-0.11, 0.11]) {
+    const slot = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.02, 0.13), new THREE.MeshBasicMaterial({ color: BLACK }));
+    slot.position.set(0, 0.672, z);
+    body.add(slot);
+    const t = toastSlice();
+    t.position.set(z * 0.5, 0.76 + (z > 0 ? 0 : 0.08), z);
+    t.rotation.z = z;
+    body.add(t);
+  }
+  const lever = outlined(new RoundedBoxGeometry(0.1, 0.07, 0.16, 2, 0.03), toon(0x3a3f55), 0.014);
+  lever.position.set(0.48, 0.52, 0);
+  body.add(lever);
+  body.add(eye(-0.15, 0.42, 0.25, 0.095, true), eye(0.15, 0.42, 0.25, 0.095, true));
+  brows(body, 0.55, 0.29, 0.15, 0.14);
+  body.add(mouth(0.22, 0.27, false, 0.07));
+  return rig(body, { bodyY: 0.18, armY: 0.45, armX: 0.47, legX: 0.2, legH: 0.18, shoe: 0xff5b6e, flashMats: [shell], labelY: 1.45 });
+}
+
+/** Slippery Soap: a pink bar in foam. */
+export function buildSoap(): CharParts {
+  const body = new THREE.Group();
+  const pink = toon(0xff9ad5);
+  const bar = outlined(new RoundedBoxGeometry(0.72, 0.5, 0.36, 4, 0.17), pink, 0.022);
+  bar.position.y = 0.32;
+  body.add(bar);
+  const foam = toon(0xf2fbff);
+  for (const [x, y, z, r] of [[-0.2, 0.6, 0.02, 0.13], [0.02, 0.66, -0.02, 0.17], [0.22, 0.59, 0.03, 0.12], [0.32, 0.5, -0.05, 0.08], [-0.34, 0.48, -0.03, 0.09], [0.1, 0.84, 0, 0.07]]) {
+    const b = outlined(new THREE.SphereGeometry(r, 10, 8), foam, 0.014);
+    b.position.set(x, y, z);
+    body.add(b);
+  }
+  body.add(eye(-0.12, 0.36, 0.17, 0.08, false), eye(0.12, 0.36, 0.17, 0.08, false));
+  body.add(mouth(0.22, 0.19, true, 0.06));
+  return rig(body, { bodyY: 0.12, armY: 0.4, armX: 0.37, armLen: 0.2, legX: 0.14, legH: 0.14, shoe: 0x5fe0ff, flashMats: [pink], labelY: 1.3 });
+}
+
+/** Robot Vacuum: a dark disc with a red bumper; the mouth is the nozzle. */
+export function buildVacuum(): CharParts {
+  const body = new THREE.Group();
+  const shell = toon(0x4a5068);
+  const disc = outlined(new THREE.CylinderGeometry(0.52, 0.56, 0.3, 24), shell, 0.025);
+  disc.position.y = 0.2;
+  body.add(disc);
+  const lid = outlined(new THREE.CylinderGeometry(0.4, 0.46, 0.08, 24), toon(0x7d86a8), 0.018);
+  lid.position.y = 0.38;
+  body.add(lid);
+  const bumper = outlined(new THREE.TorusGeometry(0.55, 0.06, 8, 20, Math.PI), toon(0xff5b6e), 0.016);
+  bumper.rotation.x = Math.PI / 2;
+  bumper.position.y = 0.12;
+  body.add(bumper);
+  // Eyes on a turret, so they are seen from above.
+  const turret = outlined(new THREE.SphereGeometry(0.24, 16, 10, 0, Math.PI * 2, 0, Math.PI / 2), toon(0x9fe3ff), 0.018);
+  turret.position.y = 0.41;
+  body.add(turret);
+  body.add(eye(-0.1, 0.56, 0.17, 0.085, true), eye(0.1, 0.56, 0.17, 0.085, true));
+  brows(body, 0.67, 0.2, 0.1, 0.11);
+  const hole = new THREE.Mesh(new THREE.CircleGeometry(0.13, 16), new THREE.MeshBasicMaterial({ color: BLACK }));
+  hole.position.set(0, 0.24, 0.55);
+  body.add(hole);
+  const ring = outlined(new THREE.TorusGeometry(0.14, 0.035, 8, 18), toon(0xffe14d), 0.012);
+  ring.position.copy(hole.position);
+  body.add(ring);
+  const led = new THREE.Mesh(new THREE.SphereGeometry(0.05, 8, 6), new THREE.MeshBasicMaterial({ color: 0x2bff6a }));
+  led.position.set(0, 0.68, -0.04);
+  body.add(led);
+  return rig(body, { bodyY: 0.12, armY: 0.32, armX: 0.55, armLen: 0.18, legX: 0.22, legH: 0.12, shoe: 0x2a2433, flashMats: [shell], labelY: 1.2 });
+}
+
+/** Jelly Vasya: a wobbling green dome on a plate, with a cherry. */
+export function buildJelly(): CharParts {
+  const body = new THREE.Group();
+  const jelly = toon(0x5fe08a, { emissive: 0x000000 });
+  const profile = [[0.001, 0.72], [0.2, 0.7], [0.32, 0.6], [0.37, 0.45], [0.41, 0.25], [0.47, 0.1], [0.46, 0.03], [0.001, 0.02]].map(([x, y]) => new THREE.Vector2(x, y)).reverse();
+  const geo = new THREE.LatheGeometry(profile, 32);
+  // Flutes, like out of a mould.
+  const pos = geo.attributes.position;
+  for (let i = 0; i < pos.count; i++) {
+    const [x, y, z] = [pos.getX(i), pos.getY(i), pos.getZ(i)];
+    const k = 1 + 0.07 * Math.cos(Math.atan2(z, x) * 8) * Math.min(1, (0.72 - y) * 3);
+    pos.setXYZ(i, x * k, y, z * k);
+  }
+  geo.computeVertexNormals();
+  body.add(outlined(geo, jelly, 0.022));
+  const shine = new THREE.Mesh(new THREE.SphereGeometry(0.07, 8, 6), new THREE.MeshBasicMaterial({ color: 0xffffff }));
+  shine.scale.set(1.5, 0.8, 0.5);
+  shine.position.set(-0.17, 0.63, 0.17);
+  shine.rotation.z = 0.5;
+  body.add(shine);
+  const cherry = outlined(new THREE.SphereGeometry(0.1, 12, 8), toon(0xff3d5a), 0.016);
+  cherry.position.y = 0.79;
+  body.add(cherry);
+  body.add(eye(-0.13, 0.42, 0.33, 0.09, false), eye(0.13, 0.42, 0.33, 0.09, false));
+  body.add(mouth(0.27, 0.46, true, 0.08));
+  const plate = outlined(new THREE.CylinderGeometry(0.54, 0.4, 0.07, 24), toon(0xffffff), 0.016);
+  body.add(plate);
+  return rig(body, { bodyY: 0.17, armY: 0.42, armX: 0.44, legX: 0.15, legH: 0.16, shoe: 0xff5fa2, flashMats: [jelly], labelY: 1.35 });
+}
+
+/** Sausage Ninja: black band with loose ends, a skewer on the back. */
+export function buildNinja(): CharParts {
+  const body = new THREE.Group();
+  const skin = toon(0xd9603f);
+  const sausage = outlined(new THREE.CapsuleGeometry(0.19, 0.6, 6, 16), skin, 0.02);
+  sausage.position.y = 0.5;
+  body.add(sausage);
+  for (const y of [0.98, 0.02]) {
+    const knot = outlined(new THREE.SphereGeometry(0.055, 8, 6), toon(0xb04a30), 0.012);
+    knot.position.y = y;
+    body.add(knot);
+  }
+  for (const y of [0.24, 0.33]) {
+    const grill = new THREE.Mesh(new THREE.TorusGeometry(0.188, 0.014, 5, 18, Math.PI * 0.8), toon(0x7a2f1c));
+    grill.position.y = y;
+    grill.rotation.set(Math.PI / 2, 0, -0.95 * Math.PI + Math.PI * 1.05);
+    body.add(grill);
+  }
+  const cloth = toon(0x2a2433);
+  const band = outlined(new THREE.CylinderGeometry(0.215, 0.215, 0.2, 18), cloth, 0.014);
+  band.position.y = 0.68;
+  body.add(band);
+  for (const s of [-1, 1]) {
+    const end = outlined(new THREE.BoxGeometry(0.08, 0.3, 0.025), cloth, 0.012);
+    end.position.set(s * 0.07, 0.58, -0.27);
+    end.rotation.set(0.6, 0, s * 0.35);
+    body.add(end);
+  }
+  body.add(eye(-0.08, 0.69, 0.17, 0.068, true), eye(0.08, 0.69, 0.17, 0.068, true));
+  const skewer = outlined(new THREE.CylinderGeometry(0.02, 0.02, 1.05, 6), toon(0xd8dee8), 0.012);
+  skewer.position.set(0, 0.6, -0.23);
+  skewer.rotation.z = 0.7;
+  body.add(skewer);
+  const hilt = outlined(new THREE.SphereGeometry(0.055, 8, 6), toon(0xffe14d), 0.012);
+  hilt.position.set(-0.35, 1.0, -0.23);
+  body.add(hilt);
+  return rig(body, { bodyY: 0.16, armY: 0.6, armX: 0.2, armLen: 0.22, legX: 0.08, legH: 0.18, shoe: 0x2a2433, flashMats: [skin], labelY: 1.5 });
+}
+
+/** Hugging Cactus: spikes, a flower and the kindest smile. */
+export function buildCactus(): CharParts {
+  const body = new THREE.Group();
+  const green = toon(0x3fae5a);
+  const trunk = outlined(new THREE.CapsuleGeometry(0.24, 0.5, 6, 16), green, 0.022);
+  trunk.position.y = 0.5;
+  body.add(trunk);
+  for (const s of [-1, 1]) {
+    const arm = outlined(new THREE.CapsuleGeometry(0.09, 0.16, 4, 10), green, 0.018);
+    arm.position.set(s * 0.32, 0.66 + s * 0.06, -0.02);
+    body.add(arm);
+    const joint = outlined(new THREE.SphereGeometry(0.09, 10, 8), green, 0.018);
+    joint.position.set(s * 0.26, 0.56 + s * 0.06, -0.02);
+    body.add(joint);
+  }
+  const thorn = new THREE.ConeGeometry(0.018, 0.12, 4);
+  const pale = new THREE.MeshBasicMaterial({ color: 0xfff6d8 });
+  const up = new THREE.Vector3(0, 1, 0);
+  for (let i = 0; i < 26; i++) {
+    const a = i * 2.4;
+    const y = 0.2 + (i / 26) * 0.62;
+    // The face stays smooth.
+    if (Math.sin(a) > 0.72 && y > 0.36) continue;
+    const m = new THREE.Mesh(thorn, pale);
+    const dir = new THREE.Vector3(Math.cos(a), 0.25, Math.sin(a)).normalize();
+    m.position.set(Math.cos(a) * 0.27, y, Math.sin(a) * 0.27);
+    m.quaternion.setFromUnitVectors(up, dir);
+    body.add(m);
+  }
+  for (let i = 0; i < 5; i++) {
+    const a = (i / 5) * Math.PI * 2;
+    const petal = outlined(new THREE.SphereGeometry(0.075, 8, 6), toon(0xff7fc0), 0.012);
+    petal.position.set(0.05 + Math.cos(a) * 0.08, 1.0, Math.sin(a) * 0.08);
+    body.add(petal);
+  }
+  const heart = outlined(new THREE.SphereGeometry(0.055, 8, 6), toon(0xffe14d), 0.01);
+  heart.position.set(0.05, 1.05, 0);
+  body.add(heart);
+  body.add(eye(-0.09, 0.62, 0.2, 0.08, false), eye(0.09, 0.62, 0.2, 0.08, false));
+  body.add(mouth(0.48, 0.23, true, 0.07));
+  return rig(body, { bodyY: 0.14, armY: 0.5, armX: 0.24, armLen: 0.3, legX: 0.1, legH: 0.16, shoe: 0xc9653a, flashMats: [green], labelY: 1.6 });
+}
+
+/** Doomsday Microwave: the face is behind the glass. Glows red while it counts down. */
+export function buildMicrowave(): CharParts {
+  const body = new THREE.Group();
+  const shell = toon(0xf4f1e6);
+  const box = outlined(new RoundedBoxGeometry(1.0, 0.66, 0.56, 2, 0.08), shell, 0.024);
+  box.position.y = 0.36;
+  body.add(box);
+  const glass = new THREE.Mesh(new RoundedBoxGeometry(0.64, 0.46, 0.04, 2, 0.015), toon(0x2f3550));
+  glass.position.set(-0.13, 0.36, 0.275);
+  body.add(glass);
+  const panel = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.46, 0.03), toon(0xb9c0cf));
+  panel.position.set(0.35, 0.36, 0.275);
+  body.add(panel);
+  const clock = new THREE.Mesh(new THREE.BoxGeometry(0.15, 0.09, 0.02), new THREE.MeshBasicMaterial({ color: 0x2bff6a }));
+  clock.position.set(0.35, 0.51, 0.295);
+  body.add(clock);
+  for (let i = 0; i < 6; i++) {
+    const b = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.05, 0.02), new THREE.MeshBasicMaterial({ color: i === 5 ? 0xff4d5e : BLACK }));
+    b.position.set(0.315 + (i % 2) * 0.075, 0.38 - Math.floor(i / 2) * 0.09, 0.295);
+    body.add(b);
+  }
+  body.add(eye(-0.25, 0.42, 0.29, 0.085, true), eye(-0.02, 0.42, 0.29, 0.085, true));
+  const grin = new THREE.Mesh(new RoundedBoxGeometry(0.3, 0.09, 0.03, 1, 0.01), new THREE.MeshBasicMaterial({ color: 0xffffff }));
+  grin.position.set(-0.135, 0.24, 0.3);
+  body.add(grin);
+  for (let i = -1; i <= 1; i++) {
+    const gap = new THREE.Mesh(new THREE.BoxGeometry(0.014, 0.09, 0.034), new THREE.MeshBasicMaterial({ color: BLACK }));
+    gap.position.set(-0.135 + i * 0.075, 0.24, 0.3);
+    body.add(gap);
+  }
+  return rig(body, { bodyY: 0.18, armY: 0.42, armX: 0.52, legX: 0.24, legH: 0.18, shoe: 0x3a3f55, flashMats: [shell], labelY: 1.35 });
+}
+
+/** Sumo Watermelon: stripes, a belt and a topknot. */
+export function buildMelon(): CharParts {
+  const body = new THREE.Group();
+  const rind = toon(0x4fbf57);
+  const ball = outlined(new THREE.SphereGeometry(0.52, 24, 16), rind, 0.025);
+  ball.position.y = 0.5;
+  body.add(ball);
+  const dark = toon(0x1f7a3a);
+  for (let i = 0; i < 8; i++) {
+    const a = ((i + 0.5) / 8) * Math.PI;
+    const s = new THREE.Mesh(new THREE.TorusGeometry(0.515, 0.03, 5, 30), dark);
+    s.position.y = 0.5;
+    s.rotation.y = a;
+    body.add(s);
+  }
+  const belt = outlined(new THREE.CylinderGeometry(0.53, 0.47, 0.16, 24), toon(0xffffff), 0.018);
+  belt.position.y = 0.26;
+  body.add(belt);
+  const flap = outlined(new RoundedBoxGeometry(0.2, 0.26, 0.05, 2, 0.02), toon(0xff4d5e), 0.016);
+  flap.position.set(0, 0.17, 0.52);
+  body.add(flap);
+  const hair = toon(0x2a2433);
+  const cap = outlined(new THREE.SphereGeometry(0.2, 14, 8, 0, Math.PI * 2, 0, Math.PI / 2), hair, 0.016);
+  cap.position.y = 0.95;
+  body.add(cap);
+  const knot = outlined(new THREE.SphereGeometry(0.09, 10, 8), hair, 0.016);
+  knot.position.set(0, 1.18, -0.03);
+  body.add(knot);
+  body.add(eye(-0.16, 0.66, 0.43, 0.1, true), eye(0.16, 0.66, 0.43, 0.1, true));
+  brows(body, 0.79, 0.45, 0.16, 0.15);
+  body.add(mouth(0.45, 0.53, false, 0.08));
+  return rig(body, { bodyY: 0.14, armY: 0.6, armX: 0.52, armLen: 0.26, legX: 0.2, legH: 0.16, shoe: 0xf6cf9a, flashMats: [rind], labelY: 1.7 });
+}
+
+/** Half of the watermelon: red inside out front, and very offended. */
+export function buildMelonHalf(): CharParts {
+  const body = new THREE.Group();
+  const rind = toon(0x2f9a45);
+  // Half a ball, its cut facing forward (+z).
+  const shell = outlined(new THREE.SphereGeometry(0.38, 20, 12, 0, Math.PI * 2, 0, Math.PI / 2), rind, 0.022);
+  shell.rotation.x = -Math.PI / 2;
+  shell.position.set(0, 0.4, 0.05);
+  body.add(shell);
+  const white = outlined(new THREE.CylinderGeometry(0.38, 0.38, 0.03, 26), toon(0xe9ffd9), 0.018);
+  white.rotation.x = Math.PI / 2;
+  white.position.set(0, 0.4, 0.05);
+  body.add(white);
+  const flesh = toon(0xff4d5e);
+  const red = new THREE.Mesh(new THREE.CylinderGeometry(0.33, 0.33, 0.04, 26), flesh);
+  red.rotation.x = Math.PI / 2;
+  red.position.set(0, 0.4, 0.06);
+  body.add(red);
+  for (let i = 0; i < 7; i++) {
+    const a = -0.3 + (i / 7) * Math.PI * 2;
+    const seed = new THREE.Mesh(new THREE.SphereGeometry(0.026, 6, 5), new THREE.MeshBasicMaterial({ color: BLACK }));
+    seed.scale.set(0.8, 1.3, 0.5);
+    seed.position.set(Math.cos(a) * 0.26, 0.4 + Math.sin(a) * 0.26, 0.085);
+    body.add(seed);
+  }
+  body.add(eye(-0.1, 0.46, 0.08, 0.08, true), eye(0.1, 0.46, 0.08, 0.08, true));
+  brows(body, 0.57, 0.12, 0.1, 0.1);
+  body.add(mouth(0.28, 0.09, false, 0.055));
+  return rig(body, { bodyY: 0.14, armY: 0.5, armX: 0.38, armLen: 0.2, legX: 0.12, legH: 0.18, shoe: 0xf6cf9a, flashMats: [rind, flesh], labelY: 1.3 });
 }
 
 /**
