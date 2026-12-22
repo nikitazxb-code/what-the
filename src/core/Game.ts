@@ -1,3 +1,4 @@
+import { Quality } from './Quality';
 import { createAds } from '../ads';
 import type { AdService, RewardedPlacement } from '../ads/AdService';
 import { RING } from '../arena/ring';
@@ -302,6 +303,8 @@ export class Game {
     this.input.setEnabled(p === 'playing');
   }
 
+  private readonly quality = new Quality();
+
   private newWorld(): void {
     this.bus.clear();
     this.revives = 0;
@@ -309,12 +312,15 @@ export class Game {
     this.world = new World(getLevel(this.save.level), this.bus, { nameFor: enemyName, player: computePlayerStats(this.save.stats), stage });
     this.input.setSkills(stageHas(stage, 'dash'), stageHas(stage, 'plane'));
     this.bindEvents();
+    this.quality.restart();
     this.acc = 0;
   }
 
   private frame(now: number): void {
-    const dt = Math.min(0.1, (now - this.last) / 1000);
+    const real = (now - this.last) / 1000;
+    const dt = Math.min(0.1, real);
     this.last = now;
+    if (this.phase === 'playing' && !this.adOpen && this.quality.frame(real)) this.renderer.setQuality(this.quality.scale);
 
     if (!this.adOpen && (this.phase === 'playing' || this.phase === 'over')) {
       if (this.hitstop > 0) {

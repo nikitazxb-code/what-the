@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { RING, edgeSide, newFrame, ringFrame, ringPos, surfaceSlope, surfaceY } from '../arena/ring';
 import { CAMERA } from '../config/camera';
+import { QUALITY } from '../config/quality';
 import { BALANCE } from '../config/balance';
 import { STAGES } from '../entities/player/stages';
 import type { World } from '../core/World';
@@ -31,6 +32,8 @@ import {
   buildSock,
   type CharParts,
 } from './characters';
+import { bakeStill } from './bake';
+import { RigPool, type Rig } from './rigs';
 import { buildDuck, buildToilet, type ToiletView } from './toilet';
 import { outlined, toon } from './materials';
 
@@ -52,7 +55,7 @@ const BUILDERS: Record<Fighter['kind'], () => CharParts> = {
 };
 
 interface DuckView {
-  duck: THREE.Group;
+  duck: THREE.Mesh;
   marker: THREE.Mesh;
 }
 
@@ -61,10 +64,11 @@ const DISCO = [0xff0090, 0x00e5ff, 0xffe600, 0x2bff4a, 0xff5a00, 0x8c1aff];
 const SKY = 0xbfe9ff;
 const DISCO_SKY = 0x1a0633;
 
-interface CharView extends CharParts {
+interface CharView extends Rig {
   /** What the model was built for: a fighter that turns into another kind gets a new one. */
   kind: Fighter['kind'];
-  shadow: THREE.Mesh;
+  /** Which model this is, for the pool. */
+  model: string;
   label: HTMLDivElement | null;
   labelText: string;
   squash: number;
@@ -87,6 +91,7 @@ interface CharView extends CharParts {
 const UP = new THREE.Vector3(0, 1, 0);
 const ELEVATION = (CAMERA.elevationDeg * Math.PI) / 180;
 const CAM_DIST = 80;
+const MAX_SHADOWS = 64;
 
 export class GameRenderer {
   readonly scene = new THREE.Scene();
@@ -95,6 +100,7 @@ export class GameRenderer {
   readonly toilet: ToiletView;
   private readonly gl: THREE.WebGLRenderer;
   private readonly views = new Map<number, CharView>();
+  private readonly rigs = new RigPool();
   private readonly peelViews = new Map<number, THREE.Object3D>();
   private readonly planeViews = new Map<number, THREE.Object3D>();
   /** Spare plane meshes, reused instead of rebuilt. */
@@ -108,6 +114,8 @@ export class GameRenderer {
   private readonly nrm = new THREE.Vector3();
   private readonly qTmp = new THREE.Quaternion();
   private readonly frame = newFrame();
+  private readonly duckMesh = bakeStill(buildDuck());
+  private readonly peelMesh = bakeStill(buildPeel());
   private readonly duckViews = new Map<number, DuckView>();
   private readonly markerGeo = new THREE.RingGeometry(0.75, 1, 28);
   private bossState: BossState | null = null;
@@ -136,13 +144,14 @@ export class GameRenderer {
   private readonly waveViews: THREE.Mesh[] = [];
   /** Green ring under the duck to protect. */
   private readonly guardRing = new THREE.Mesh(this.markerGeo, new THREE.MeshBasicMaterial({ color: 0x2bff6a, transparent: true, opacity: 0.9, depthWrite: false }));
-  private readonly brush: THREE.Group;
+  private readonly brush: Brush;
+  private brushT = 0;
   private brushK = 0;
   private readonly disco: THREE.Group;
   private discoK = 0;
   private soapK = 0;
   /** Giant bath plug sitting in the drain while it is plugged. */
-  private readonly drainPlug: THREE.Group;
+  private readonly drainPlug: THREE.Mesh;
   private plugK = 0;
   private readonly hemi: THREE.HemisphereLight;
   private readonly discoColor = new THREE.Color();
@@ -154,15 +163,20 @@ export class GameRenderer {
   private punch = 0;
   private dancing = false;
   private zoomNow = 1;
-  private readonly shadowGeo = new THREE.CircleGeometry(1, 20);
-  private readonly shadowMat = new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.22, depthWrite: false });
+  private quality = 1;
+  /** Blob shadows of everyone on the rim, drawn in one go. */
+  private readonly shadows = new THREE.InstancedMesh(
+    new THREE.CircleGeometry(1, 20).rotateX(-Math.PI / 2),
+    new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.22, depthWrite: false }),
+    MAX_SHADOWS,
+  );
+  private readonly shadowM = new THREE.Matrix4();
   private readonly tmp = new THREE.Vector3();
   private shake = 0;
   private time = 0;
 
   constructor(canvas: HTMLCanvasElement, private readonly labels: HTMLElement) {
     this.gl = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
-    this.gl.setPixelRatio(Math.min(window.devicePixelRatio, 2));
     this.scene.background = this.sky;
 
     this.hemi = new THREE.HemisphereLight(0xffffff, 0x9ab8d0, 1.4);
@@ -182,9 +196,12 @@ export class GameRenderer {
     this.toilet = buildToilet(this.scene, t('lid.sign'));
     this.particles = new Particles(this.scene);
     this.brush = buildBrush();
-    this.brush.visible = false;
-    this.scene.add(this.brush);
-    this.drainPlug = buildPlug().group;
+    this.brush.root.visible = false;
+    this.scene.add(this.brush.root);
+    this.shadows.frustumCulled = false;
+    this.shadows.count = 0;
+    this.scene.add(this.shadows);
+    this.drainPlug = bakeStill(buildPlug().group);
     this.drainPlug.visible = false;
     this.scene.add(this.drainPlug);
     this.disco = buildDiscoBall();
@@ -194,9 +211,16 @@ export class GameRenderer {
     window.addEventListener('resize', () => this.resize());
   }
 
+  /** 0..1: share of the full resolution to draw at. */
+  setQuality(scale: number): void {
+    this.quality = scale;
+    this.resize();
+  }
+
   resize(): void {
     const w = window.innerWidth;
     const h = window.innerHeight;
+    this.gl.setPixelRatio(Math.min(window.devicePixelRatio, QUALITY.maxPixelRatio) * this.quality);
     this.gl.setSize(w, h);
     const aspect = w / h;
     // Landscape: fixed height; narrow screens: fit the rim's width instead.
@@ -350,6 +374,7 @@ export class GameRenderer {
     this.bossState = world.boss;
     this.shake = Math.max(0, this.shake - dt * 2.5);
     this.placeCamera(this.shake * this.shake);
+    this.shadows.count = 0;
     const seen = new Set<number>();
     for (const f of world.fighters) {
       if (f.state === 'gone') continue;
@@ -370,13 +395,14 @@ export class GameRenderer {
       this.dropView(v);
       this.views.delete(id);
     }
+    this.shadows.instanceMatrix.needsUpdate = true;
 
     const seenPeels = new Set<number>();
     for (const p of world.peels) {
       seenPeels.add(p.id);
       let m = this.peelViews.get(p.id);
       if (!m) {
-        m = buildPeel();
+        m = this.peelMesh.clone();
         m.position.set(p.x, surfaceY(ringFrame(p.x, p.z, this.frame).d) + 0.02, p.z);
         m.rotation.y = Math.random() * 6;
         this.scene.add(m);
@@ -413,7 +439,7 @@ export class GameRenderer {
     const on = !!b && b.phase === 'laser' && b.f.state === 'active' && world.event?.kind !== 'dance';
     this.laserAim.visible = on && !b!.laserOn;
     this.laserBeam.visible = on && b!.laserOn;
-    const lens = b ? (this.views.get(b.f.id)?.body.userData.lens as THREE.MeshToonMaterial | undefined) : undefined;
+    const lens = b ? (this.views.get(b.f.id)?.lens) : undefined;
     if (lens) lens.emissive.setRGB(on ? 0.6 + Math.sin(this.time * 30) * 0.4 : 0, 0, on ? 0.1 : 0);
     if (!on) return;
     const f = b!.f;
@@ -450,7 +476,7 @@ export class GameRenderer {
       const left = beatsToBlast(b.beat);
       for (const f of world.fighters) {
         if (f.kind !== 'speaker' || f.state !== 'active') continue;
-        const cones = this.views.get(f.id)?.body.userData.cones as THREE.Object3D[] | undefined;
+        const cones = this.views.get(f.id)?.cones;
         cones?.forEach((c) => c.scale.setScalar(1 + Math.max(0, 1 - k * 2) * 0.28));
         // Expanding ring right after a blast, pulsing circle for the last beats before the next one.
         const blast = left === 0 && isLive(f);
@@ -538,7 +564,7 @@ export class GameRenderer {
       seen.add(d.id);
       let v = this.duckViews.get(d.id);
       if (!v) {
-        const duck = buildDuck();
+        const duck = this.duckMesh.clone();
         duck.scale.setScalar(1.6);
         duck.rotation.y = Math.random() * 6;
         const marker = new THREE.Mesh(this.markerGeo, this.markerMat);
@@ -569,18 +595,17 @@ export class GameRenderer {
     // Giant toilet brush sweeping the rim.
     const b = world.brush;
     this.brushK += ((b ? 1 : 0) - this.brushK) * ease;
-    this.brush.visible = this.brushK > 0.02;
-    if (b) this.brush.userData.t = b.t;
-    if (this.brush.visible) {
-      const tb = this.brush.userData.t as number;
-      const p = ringPos(tb, 0);
+    const { root: brush, head } = this.brush;
+    brush.visible = this.brushK > 0.02;
+    if (b) this.brushT = b.t;
+    if (brush.visible) {
+      const p = ringPos(this.brushT, 0);
       const fr = ringFrame(p.x, p.z, this.frame);
-      this.brush.position.set(p.x, 0, p.z);
+      brush.position.set(p.x, 0, p.z);
       // Head across the walkway, handle leaning outward.
-      this.brush.rotation.set(0, Math.atan2(-fr.nz, fr.nx), 0);
-      const head = this.brush.children[0];
+      brush.rotation.set(0, Math.atan2(-fr.nz, fr.nx), 0);
       head.rotation.x += dt * 14 * (b ? b.dir : 1);
-      this.brush.scale.setScalar(this.brushK);
+      brush.scale.setScalar(this.brushK);
     }
 
     // Disco party: saturated colours flipping on the beat, dark club sky, spotlights, glowing rim.
@@ -664,16 +689,21 @@ export class GameRenderer {
   }
 
   private dropView(v: CharView): void {
-    this.scene.remove(v.group, v.shadow);
+    this.rigs.give(v.model, v);
     v.label?.remove();
   }
 
   private createView(f: Fighter): CharView {
-    const parts = f.kind === 'boss' ? buildShkibidon(this.bossState?.version ?? 1) : f.kind === 'player' ? buildPaperHero(STAGES[Math.max(1, Math.min(STAGES.length, f.stage)) - 1].model) : BUILDERS[f.kind]();
-    this.scene.add(parts.group);
-    const shadow = new THREE.Mesh(this.shadowGeo, this.shadowMat);
-    shadow.rotation.x = -Math.PI / 2;
-    this.scene.add(shadow);
+    const version = this.bossState?.version ?? 1;
+    const paper = STAGES[Math.max(1, Math.min(STAGES.length, f.stage)) - 1].model;
+    const [model, build] =
+      f.kind === 'boss'
+        ? [`boss${version}`, () => buildShkibidon(version)]
+        : f.kind === 'player'
+          ? [`player-${paper}`, () => buildPaperHero(paper)]
+          : [f.kind, BUILDERS[f.kind]];
+    const rig = this.rigs.take(model, build);
+    this.scene.add(rig.group);
     let label: HTMLDivElement | null = null;
     if (f.kind !== 'player' && f.kind !== 'boss' && f.kind !== 'speaker') {
       label = document.createElement('div');
@@ -681,9 +711,9 @@ export class GameRenderer {
       this.labels.appendChild(label);
     }
     return {
-      ...parts,
+      ...rig,
       kind: f.kind,
-      shadow,
+      model,
       label,
       labelText: '',
       squash: 0,
@@ -703,8 +733,7 @@ export class GameRenderer {
 
   /** Shkibidon sings on the beat, shakes before a ram, reels when its stability is broken. */
   private animateBoss(v: CharView, b: BossState, t: number): void {
-    const head = v.body.userData.head as THREE.Group | undefined;
-    const mouth = v.body.userData.mouth as THREE.Group | undefined;
+    const { head, mouth } = v;
     const k = b.beatT / BEAT;
     const open = Math.max(0, 1 - k * 2.2);
     if (mouth) mouth.scale.set(1.3 - open * 0.3, 0.45 + open * 1.1, 1);
@@ -870,8 +899,8 @@ export class GameRenderer {
       }
     }
     // Keep the glove round while the arm stretches.
-    v.armL.children[1].scale.y = 1 / v.armL.scale.y;
-    v.armR.children[1].scale.y = 1 / v.armR.scale.y;
+    v.handL.scale.y = 1 / v.armL.scale.y;
+    v.handR.scale.y = 1 / v.armR.scale.y;
     if (f.throwT > 0) {
       // Overhand throw with the right arm: from up-and-back to forward-down.
       const k = 1 - f.throwT / BALANCE.plane.throwDuration;
@@ -950,11 +979,10 @@ export class GameRenderer {
     const flash = f.hitFlash > 0 ? 0.6 : 0;
     const burning = f.ai.panicT > 0;
     const party = this.discoK > 0.02 && f.kind !== 'player';
-    for (const m of v.flashMats) {
-      if (burning) m.emissive.setRGB(0.5 + Math.sin(t * 40) * 0.2, 0.15, 0);
-      else if (party && flash === 0) m.emissive.set(DISCO[(Math.floor(t * 4.5) + f.id) % DISCO.length]).multiplyScalar(0.45 * this.discoK);
-      else m.emissive.setRGB(flash, flash * 0.2, flash * 0.2);
-    }
+    const glow = v.material.emissive;
+    if (burning) glow.setRGB(0.5 + Math.sin(t * 40) * 0.2, 0.15, 0);
+    else if (party && flash === 0) glow.set(DISCO[(Math.floor(t * 4.5) + f.id) % DISCO.length]).multiplyScalar(0.45 * this.discoK);
+    else glow.setRGB(flash, flash * 0.2, flash * 0.2);
     if (burning && active) {
       // Flames on the match head.
       const hy = y + 1.25 * cs;
@@ -963,11 +991,10 @@ export class GameRenderer {
       v.armR.rotation.z = 2.6 - Math.sin(t * 30) * 0.5;
     }
 
-    v.shadow.visible = onRim;
-    if (onRim) {
+    if (onRim && this.shadows.count < MAX_SHADOWS) {
       const s = (f.radius + 0.12) * Math.max(0.4, 1 - Math.max(0, airH) * 0.15);
-      v.shadow.position.set(x, groundY + 0.02, z);
-      v.shadow.scale.setScalar(s);
+      this.shadowM.makeScale(s, 1, s).setPosition(x, groundY + 0.02, z);
+      this.shadows.setMatrixAt(this.shadows.count++, this.shadowM);
     }
 
     if (v.label) {
@@ -991,11 +1018,15 @@ export class GameRenderer {
 
 const BALANCE_DUCK_R = 1.7;
 
-/** Giant toilet brush: a spinning bristle head (child 0) on a long handle leaning outward. */
-function buildBrush(): THREE.Group {
+interface Brush {
+  root: THREE.Group;
+  head: THREE.Mesh;
+}
+
+/** Giant toilet brush: a spinning bristle head on a long handle leaning outward. */
+function buildBrush(): Brush {
   const g = new THREE.Group();
   const head = new THREE.Group();
-  head.position.y = 0.9;
   const core = outlined(new THREE.CylinderGeometry(0.35, 0.35, 3.6, 12), toon(0x2f7fd6), 0.03);
   core.rotation.z = Math.PI / 2;
   head.add(core);
@@ -1010,7 +1041,6 @@ function buildBrush(): THREE.Group {
       head.add(c);
     }
   }
-  g.add(head);
   const handle = outlined(new THREE.CylinderGeometry(0.2, 0.2, 9, 10), toon(0xff6fa8), 0.03);
   handle.position.set(2.4, 5, 0);
   handle.rotation.z = -0.55;
@@ -1018,7 +1048,11 @@ function buildBrush(): THREE.Group {
   const knob = outlined(new THREE.SphereGeometry(0.45, 12, 10), toon(0xff6fa8), 0.03);
   knob.position.set(4.9, 8.8, 0);
   g.add(knob);
-  return g;
+  const root = new THREE.Group();
+  const spinning = bakeStill(head);
+  spinning.position.y = 0.9;
+  root.add(spinning, bakeStill(g));
+  return { root, head: spinning };
 }
 
 function buildDiscoBall(): THREE.Group {

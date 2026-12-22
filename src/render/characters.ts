@@ -10,6 +10,16 @@ export interface CharParts {
   armR: THREE.Group;
   legL: THREE.Group;
   legR: THREE.Group;
+  /** Gloves: counter-scaled while the arm stretches. */
+  handL: THREE.Object3D;
+  handR: THREE.Object3D;
+  /** Boss only: the head on its springy neck and the singing mouth. */
+  head?: THREE.Object3D;
+  mouth?: THREE.Object3D;
+  /** Loudspeaker only: cones that thump on the beat. */
+  cones?: THREE.Object3D[];
+  /** Boss v2+: the lens material that glows while the laser charges. */
+  lens?: THREE.MeshToonMaterial;
   /** Materials that flash on hit. */
   flashMats: THREE.MeshToonMaterial[];
   bodyY: number;
@@ -48,6 +58,11 @@ function limb(length: number, end: THREE.Object3D): THREE.Group {
   end.position.y = -length;
   pivot.add(end);
   return pivot;
+}
+
+/** The end pieces of two limbs. */
+function hands(armL: THREE.Group, armR: THREE.Group): Pick<CharParts, 'handL' | 'handR'> {
+  return { handL: armL.children[1], handR: armR.children[1] };
 }
 
 function glove(): THREE.Mesh {
@@ -397,7 +412,7 @@ export function buildPaperHero(model: PaperModel = 'piece'): CharParts {
   legR.position.set(0.11, legH, 0);
   group.add(legL, legR);
 
-  return { group, body, armL, armR, legL, legR, flashMats: [paperMat], bodyY, labelY: bodyY + h / 2 + (model === 'emperor' ? 0.55 : 0.25) };
+  return { group, body, armL, armR, legL, legR, ...hands(armL, armR), flashMats: [paperMat], bodyY, labelY: bodyY + h / 2 + (model === 'emperor' ? 0.55 : 0.25) };
 }
 
 /** Taper a tube's rings so it gets thin at both ends. */
@@ -486,7 +501,7 @@ export function buildBanana(): CharParts {
   legR.position.set(0.12, legH + 0.02, 0);
   group.add(legL, legR);
 
-  return { group, body, armL, armR, legL, legR, flashMats: [yellow], bodyY, labelY: 1.6 };
+  return { group, body, armL, armR, legL, legR, ...hands(armL, armR), flashMats: [yellow], bodyY, labelY: 1.6 };
 }
 
 /** Folded paper plane, nose along +z. Shared geometry: build as many as you like. */
@@ -550,7 +565,7 @@ function rig(
   const legR = limb(o.legH, shoe(o.shoe));
   legR.position.set(o.legX, o.legH, 0);
   group.add(armL, armR, legL, legR);
-  return { group, body, armL, armR, legL, legR, flashMats: o.flashMats, bodyY: o.bodyY, labelY: o.labelY };
+  return { group, body, armL, armR, legL, legR, ...hands(armL, armR), flashMats: o.flashMats, bodyY: o.bodyY, labelY: o.labelY };
 }
 
 function brows(body: THREE.Group, y: number, z: number, dx: number, w = 0.11): void {
@@ -816,9 +831,9 @@ export function buildPlug(): CharParts {
 /**
  * Shkibidon (original parody design): a little runaway toilet on sneakers, with a big green
  * singing head popping out of the bowl, a single curl of hair and a plunger microphone.
- * body.userData.head / .mouth are animated by the renderer to the beat.
+ * .head and .mouth are animated by the renderer to the beat.
  */
-/** DJ Shkibidon's loudspeaker: a boombox on legs. The cones (body.userData.cones) thump on the beat. */
+/** DJ Shkibidon's loudspeaker: a boombox on legs. The cones thump on the beat. */
 export function buildSpeaker(): CharParts {
   const body = new THREE.Group();
   const shell = toon(0x6a3fd6);
@@ -836,8 +851,9 @@ export function buildSpeaker(): CharParts {
     cones.push(cone);
     body.add(cone);
   }
-  body.userData.cones = cones;
-  return rig(body, { bodyY: 0.16, armY: 0.65, armX: 0.44, armLen: 0.22, legX: 0.2, legH: 0.16, shoe: 0xffe14d, flashMats: [shell], labelY: 1.6 });
+  const parts = rig(body, { bodyY: 0.16, armY: 0.65, armX: 0.44, armLen: 0.22, legX: 0.2, legH: 0.16, shoe: 0xffe14d, flashMats: [shell], labelY: 1.6 });
+  parts.cones = cones;
+  return parts;
 }
 
 /** Rubber duck to protect: the bath toy on two orange feet. */
@@ -902,19 +918,21 @@ export function buildShkibidon(version = 1): CharParts {
   mouthG.add(tongue);
   mouthG.scale.set(1.3, 0.5, 1);
   head.add(mouthG);
+  let lensMat: THREE.MeshToonMaterial | undefined;
   if (version >= 2) {
     // v2 "in Glasses": round shades whose lenses glow red while the laser charges.
-    const lensMat = new THREE.MeshToonMaterial({ color: 0x1d1424, emissive: 0x000000 });
+    lensMat = new THREE.MeshToonMaterial({ color: 0x1d1424, emissive: 0x000000 });
     for (const x of [-0.18, 0.18]) {
       const lens = outlined(new THREE.CylinderGeometry(0.17, 0.17, 0.05, 18), lensMat, 0.02);
       lens.rotation.x = Math.PI / 2;
       lens.position.set(x, 0.55, 0.47);
+      // Glows on its own.
+      lens.userData.keep = true;
       head.add(lens);
     }
     const bridge = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.04, 0.04), new THREE.MeshBasicMaterial({ color: BLACK }));
     bridge.position.set(0, 0.58, 0.5);
     head.add(bridge);
-    body.userData.lens = lensMat;
   }
   if (version >= 3) {
     // v3 "the DJ": big headphones.
@@ -930,8 +948,6 @@ export function buildShkibidon(version = 1): CharParts {
     }
   }
   body.add(head);
-  body.userData.head = head;
-  body.userData.mouth = mouthG;
 
   // Plunger microphone in the right hand.
   const mic = new THREE.Group();
@@ -945,5 +961,8 @@ export function buildShkibidon(version = 1): CharParts {
   mic.position.set(0, -0.3, 0.12);
   mic.rotation.x = -0.6;
   parts.armR.add(mic);
+  parts.head = head;
+  parts.mouth = mouthG;
+  parts.lens = lensMat;
   return parts;
 }

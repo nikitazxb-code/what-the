@@ -25,6 +25,7 @@ export function outlineMaterial(thickness = 0.03, color = 0x1d1424): THREE.MeshB
   const cached = outlineCache.get(key);
   if (cached) return cached;
   const m = new THREE.MeshBasicMaterial({ color, side: THREE.BackSide });
+  m.userData.outline = thickness;
   m.onBeforeCompile = (shader) => {
     shader.vertexShader = shader.vertexShader.replace(
       '#include <begin_vertex>',
