@@ -1,3 +1,5 @@
+import { createAds } from '../ads';
+import type { AdService, RewardedPlacement } from '../ads/AdService';
 import { RING } from '../arena/ring';
 import { BALANCE } from '../config/balance';
 import { BEAT } from '../entities/bosses/shkibidon';
@@ -19,7 +21,7 @@ import { Input } from './Input';
 import { NO_INPUT, World, type SimInput } from './World';
 
 const STEP = 1 / 60;
-type Phase = 'menu' | 'playing' | 'paused' | 'over' | 'shop';
+type Phase = 'menu' | 'playing' | 'paused' | 'over' | 'offer' | 'shop';
 
 export class Game {
   private bus = new EventBus<GameEvents>();
@@ -31,6 +33,9 @@ export class Game {
   private readonly hud: Hud;
   private readonly screens: Screens;
   private readonly fx: FxText;
+  private readonly ads: AdService;
+  private adOpen = false;
+  private revives = 0;
   private phase: Phase = 'menu';
   private acc = 0;
   private last = performance.now();
@@ -49,12 +54,16 @@ export class Game {
     this.screens = new Screens($('screens'));
     this.fx = new FxText($('fx'));
     this.night = $('night');
+    this.ads = createAds($('app'), {
+      onStart: () => this.setAdOpen(true),
+      onEnd: () => this.setAdOpen(false),
+    });
 
     this.newWorld();
     this.showMenu();
 
     window.addEventListener('keydown', (e) => {
-      if (e.code === 'Escape' || e.code === 'KeyP') {
+      if (!this.adOpen && (e.code === 'Escape' || e.code === 'KeyP')) {
         if (this.phase === 'playing') this.pause();
         else if (this.phase === 'paused') this.resume();
       }
@@ -73,12 +82,104 @@ export class Game {
   private showMenu(): void {
     this.newWorld();
     this.setPhase('menu');
-    this.screens.menu(this.save, () => this.start(), () => this.showShop(() => this.showMenu()));
+    this.screens.menu(
+      this.save,
+      () => this.start(),
+      () => this.showShop(() => this.showMenu()),
+      this.canHeroUp() ? { onAd: () => void this.heroUp() } : null,
+    );
+  }
+
+  // ---------- ads ----------
+
+  /** The game stands still and silent while an ad is on. */
+  private setAdOpen(on: boolean): void {
+    this.adOpen = on;
+    this.sfx.setMuted(on);
+    this.music.setMuted(on);
+    this.screens.setInert(on);
+  }
+
+  /** Plays a rewarded ad; true only if the reward is earned. Otherwise says why not. */
+  private async watchAd(placement: RewardedPlacement): Promise<boolean> {
+    const r = await this.ads.rewarded(placement);
+    if (r !== 'rewarded') this.screens.toast(t(r === 'skipped' ? 'ad.skipped' : 'ad.failed'));
+    return r === 'rewarded';
+  }
+
+  private canHeroUp(): boolean {
+    const since = (Date.now() - this.save.heroUpAt) / 1000;
+    // A clock set back (since < 0) must not lock the button for long.
+    const rested = since < 0 || since >= this.ads.config.heroUpCooldown;
+    return this.ads.available && rested && this.save.heroLevel < BALANCE.xp.maxLevel;
+  }
+
+  private async heroUp(): Promise<void> {
+    if (!(await this.watchAd('heroUp'))) return;
+    const before = stageForLevel(this.save.heroLevel).n;
+    this.save.heroLevel++;
+    this.save.heroUpAt = Date.now();
+    writeSave(this.save);
+    const stage = stageForLevel(this.save.heroLevel).n;
+    this.sfx.init();
+    if (stage > before) {
+      this.sfx.fanfare();
+      this.screens.evolution(stage, skillsOpenedAt(stage), () => this.showMenu());
+    } else {
+      this.sfx.upgrade();
+      this.showMenu();
+    }
+  }
+
+  private canFreeUp(id: StatId): boolean {
+    return this.ads.available && !isMaxed(this.save.stats[id]) && (this.save.adUps[id] ?? 0) < this.ads.config.upsPerStat;
+  }
+
+  private async freeUp(id: StatId): Promise<boolean> {
+    if (!(await this.watchAd('statUp'))) return false;
+    this.save.stats[id]++;
+    this.save.adUps[id] = (this.save.adUps[id] ?? 0) + 1;
+    writeSave(this.save);
+    this.sfx.init();
+    this.sfx.upgrade();
+    return true;
+  }
+
+  /** Out of lives: offer to come back for an ad before the level counts as lost. */
+  private onLose(): void {
+    if (!this.ads.available || !this.world.canRevive || this.revives >= this.ads.config.revivesPerLevel) {
+      this.finish(false);
+      return;
+    }
+    this.setPhase('offer');
+    this.screens.revive(
+      async () => {
+        if (!(await this.watchAd('revive'))) return;
+        this.revives++;
+        this.world.revive();
+        this.resume();
+        // The player may have switched away during the ad.
+        if (document.hidden) this.pause();
+      },
+      () => {
+        this.screens.hide();
+        this.finish(false);
+      },
+    );
+  }
+
+  /** Between levels and on the way to the menu: maybe an interstitial, then go on. */
+  private async nextLevel(): Promise<void> {
+    await this.ads.interstitial('nextLevel');
+    this.start();
   }
 
   private showShop(onBack: () => void): void {
     this.setPhase('shop');
-    this.screens.shop(this.save, (id) => this.buy(id), () => this.start(), onBack);
+    this.screens.shop(this.save, (id) => this.buy(id), () => this.start(), onBack, {
+      canUse: (id) => this.canFreeUp(id),
+      onAd: (id) => this.freeUp(id),
+    });
   }
 
   private buy(id: StatId): boolean {
@@ -138,14 +239,16 @@ export class Game {
     this.music.setMuted(true);
     this.screens.pause(
       () => this.resume(),
-      () => {
+      async () => {
         // Leaving keeps what was earned so far (coins and XP).
         this.save.coins += this.world.coins;
         this.gainXp(levelXp(this.world.knockouts, this.world.flushes, false, this.world.level.id));
         writeSave(this.save);
+        // The menu first: the level is over before the ad, so nothing can resume it.
+        this.showMenu();
+        await this.ads.interstitial('toMenu');
         this.sfx.setMuted(false);
         this.music.setMuted(false);
-        this.showMenu();
       },
     );
   }
@@ -166,6 +269,7 @@ export class Game {
 
   private newWorld(): void {
     this.bus.clear();
+    this.revives = 0;
     const stage = stageForLevel(this.save.heroLevel).n;
     this.world = new World(getLevel(this.save.level), this.bus, { nameFor: enemyName, player: computePlayerStats(this.save.stats), stage });
     this.input.setSkills(stageHas(stage, 'dash'), stageHas(stage, 'plane'));
@@ -177,7 +281,7 @@ export class Game {
     const dt = Math.min(0.1, (now - this.last) / 1000);
     this.last = now;
 
-    if (this.phase === 'playing' || this.phase === 'over') {
+    if (!this.adOpen && (this.phase === 'playing' || this.phase === 'over')) {
       if (this.hitstop > 0) {
         this.hitstop -= dt;
       } else {
@@ -478,7 +582,7 @@ export class Game {
       }
     });
     b.on('win', () => this.finish(true));
-    b.on('lose', () => this.finish(false));
+    b.on('lose', () => this.onLose());
   }
 
   private gainXp(amount: number): void {
@@ -493,7 +597,10 @@ export class Game {
     const n = w.level.id;
     const reward = won ? levelReward(n) : 0;
     const stars = w.stars;
-    this.save.coins += w.coins + reward;
+    const earned = w.coins + reward;
+    this.save.coins += earned;
+    this.save.adUps = {};
+    this.ads.levelFinished();
     const xpGained = levelXp(w.knockouts, w.flushes, won, n);
     const before = { level: this.save.heroLevel, stage: stageForLevel(this.save.heroLevel).n };
     this.gainXp(xpGained);
@@ -513,12 +620,28 @@ export class Game {
       xp: this.save.xp,
       xpNext: xpToNext(this.save.heroLevel),
     };
-    const showResults = () => {
+    const M = this.ads.config.rewardMul;
+    const mul = w.level.boss ? M.boss : M.level;
+    let bonus = 0;
+    const drawResults = () => {
+      const canMultiply = this.ads.available && bonus === 0 && earned > 0;
       this.screens.results(
-        { won, world: w, levelNumber: n, stars, levelReward: reward, totalCoins: this.save.coins, hero },
-        () => this.start(),
+        { won, world: w, levelNumber: n, stars, levelReward: reward, totalCoins: this.save.coins, hero, bonus, still: bonus > 0, ad: canMultiply ? { mul, onAd: () => void multiply() } : null },
+        () => void this.nextLevel(),
         () => this.showShop(() => this.showMenu()),
       );
+    };
+    const multiply = async () => {
+      if (!(await this.watchAd('levelReward'))) return;
+      bonus = earned * (mul - 1);
+      this.save.coins += bonus;
+      writeSave(this.save);
+      this.sfx.init();
+      this.sfx.upgrade();
+      drawResults();
+    };
+    const showResults = () => {
+      drawResults();
       if (won) setTimeout(() => this.sfx.stars(stars), 300);
     };
     setTimeout(() => {

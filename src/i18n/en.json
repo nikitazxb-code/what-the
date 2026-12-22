@@ -184,5 +184,14 @@
   "chaos.lowGravity": "🎈 GRAVITY UP!",
   "chaos.bananas": "🍌 ALL BANANAS!",
   "chaos.giantHero": "🦖 YOU ARE HUGE!",
-  "chaos.tinyFoes": "🐜 TINY FOES!"
+  "chaos.tinyFoes": "🐜 TINY FOES!",
+  "ad.dev": "📺 TEST AD",
+  "ad.coins": "📺 x{n}",
+  "ad.revive": "📺 COME BACK",
+  "ad.statUp": "📺 +1",
+  "ad.heroUp": "📺 +1 ⭐",
+  "ad.no": "NO THANKS",
+  "ad.skipped": "NOT WATCHED — NO REWARD",
+  "ad.failed": "THE AD DIDN'T LOAD, TRY LATER",
+  "revive.title": "ONE MORE TRY?"
 }

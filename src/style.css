@@ -62,7 +62,7 @@ body { font-family: 'Trebuchet MS', 'Arial Rounded MT Bold', 'Segoe UI', system-
 .life { width: 16px; height: 20px; background: #fbf8ef; border: 2px solid #1d1424; border-radius: 3px 3px 2px 2px; clip-path: polygon(0 15%, 20% 0, 40% 15%, 60% 0, 80% 15%, 100% 0, 100% 100%, 0 100%); }
 .life.lost { opacity: 0.25; }
 .hud-combo { position: absolute; top: 70px; left: 50%; transform: translateX(-50%); font-size: 26px; color: #ff5fd2; }
-@media (pointer: coarse) { .hud-bottom { bottom: auto; top: 64px; left: 12px; } .wet-val { font-size: 32px; } }
+@media (pointer: coarse) { .hud-bottom { bottom: auto; top: 88px; left: 12px; } .wet-val { font-size: 32px; } }
 
 /* Touch controls */
 #touch { display: none; }
@@ -207,3 +207,22 @@ body { font-family: 'Trebuchet MS', 'Arial Rounded MT Bold', 'Segoe UI', system-
 
 .banner.boss { white-space: normal; text-align: center; width: 94vw; line-height: 1; }
 .hud-boss.locked .boss-fill { background: #9aa6c8; }
+
+/* ---------- Ads: rewarded buttons stand out, always with the 📺 icon ---------- */
+.ad-btn { display: flex; align-items: center; justify-content: center; gap: 8px; margin: 14px auto 0; min-height: 64px; padding: 8px 26px; font-family: inherit; font-size: 26px; font-weight: 900; color: #fff; text-shadow: 0 2px 0 #1d1424; background: linear-gradient(180deg, #ffb02e, #ff5fa2); border: 5px solid #1d1424; border-radius: 20px; box-shadow: 0 7px 0 #1d1424; cursor: pointer; animation: pulse 0.9s ease-in-out infinite; }
+.ad-btn:active { transform: translateY(5px); box-shadow: 0 2px 0 #1d1424; animation: none; }
+.ad-btn.small { margin: 0; min-width: 64px; padding: 4px; font-size: 20px; border-width: 3px; border-radius: 14px; box-shadow: 0 4px 0 #1d1424; gap: 2px; }
+.toast { position: absolute; left: 50%; bottom: 8%; transform: translateX(-50%); z-index: 5; max-width: 92vw; text-align: center; font-size: 20px; font-weight: 900; background: #1d1424; color: #fff; border-radius: 16px; padding: 12px 20px; pointer-events: none; animation: toast 2.4s ease-out forwards; }
+@keyframes toast { 0% { opacity: 0; } 8%, 80% { opacity: 1; } 100% { opacity: 0; } }
+.dev-ad { position: absolute; inset: 0; z-index: 10; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; background: #1d1424; font-size: 32px; font-weight: 900; text-align: center; }
+.dev-ad b { font-size: 90px; color: #ffe14d; }
+.dev-ad-close { position: absolute; top: 14px; right: 14px; width: 64px; height: 64px; font-size: 28px; color: #fff; background: none; border: 3px solid #fff; border-radius: 50%; cursor: pointer; }
+.card-lvl { display: inline-block; white-space: nowrap; }
+@media (max-width: 480px) {
+  .card { gap: 7px; padding: 8px; }
+  .card-icon { width: 32px; font-size: 26px; }
+  .card-lvl { margin-left: 0; }
+  .card-val { font-size: 13px; white-space: nowrap; }
+  .card .buy-btn { min-width: 70px; padding: 8px 6px; }
+  .ad-btn.small { padding: 2px; font-size: 18px; }
+}

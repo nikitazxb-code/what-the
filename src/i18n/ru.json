@@ -187,5 +187,14 @@
   "chaos.lowGravity": "🎈 ГРАВИТАЦИЯ ВВЕРХ!",
   "chaos.bananas": "🍌 ВСЕ — БАНАНЫ!",
   "chaos.giantHero": "🦖 ТЫ ОГРОМНЫЙ!",
-  "chaos.tinyFoes": "🐜 ВСЕ — МЕЛЮЗГА!"
+  "chaos.tinyFoes": "🐜 ВСЕ — МЕЛЮЗГА!",
+  "ad.dev": "📺 ТЕСТОВАЯ РЕКЛАМА",
+  "ad.coins": "📺 x{n}",
+  "ad.revive": "📺 ВЕРНУТЬСЯ",
+  "ad.statUp": "📺 +1",
+  "ad.heroUp": "📺 +1 ⭐",
+  "ad.no": "НЕ НАДО",
+  "ad.skipped": "НЕ ДОСМОТРЕЛ — БЕЗ НАГРАДЫ",
+  "ad.failed": "РЕКЛАМА НЕ ЗАГРУЗИЛАСЬ, ПОПРОБУЙ ПОЗЖЕ",
+  "revive.title": "ЕЩЁ ШАНС?"
 }

@@ -1,11 +1,11 @@
-import { STAT_IDS, defaultStatLevels, type StatLevels } from '../progression/stats';
+import { STAT_IDS, defaultStatLevels, type StatId, type StatLevels } from '../progression/stats';
 
 /**
  * Versioned save. Today it lives in localStorage; platform SDK cloud saves will
  * plug in here later (see CLAUDE.md). Never break old saves: add migrations.
  */
 export interface SaveData {
-  saveVersion: 2;
+  saveVersion: 3;
   coins: number;
   /** Level the player plays next. */
   level: number;
@@ -17,12 +17,16 @@ export interface SaveData {
   /** Hero level (drives the paper's evolution stage) and XP toward the next one. Added in v2. */
   heroLevel: number;
   xp: number;
+  /** Free ad upgrades used per stat since the last finished level. Added in v3. */
+  adUps: Partial<Record<StatId, number>>;
+  /** When (Date.now) the last "+1 hero level" ad was watched. Added in v3. */
+  heroUpAt: number;
 }
 
 const KEY = 'roll-of-fury-save';
 
 export function newSave(): SaveData {
-  return { saveVersion: 2, coins: 0, level: 1, maxLevel: 1, stats: defaultStatLevels(), stars: {}, heroLevel: 1, xp: 0 };
+  return { saveVersion: 3, coins: 0, level: 1, maxLevel: 1, stats: defaultStatLevels(), stars: {}, heroLevel: 1, xp: 0, adUps: {}, heroUpAt: 0 };
 }
 
 export function migrate(raw: unknown): SaveData {
@@ -40,7 +44,13 @@ export function migrate(raw: unknown): SaveData {
   const maxLevel = Math.max(level, num(r.maxLevel, 1, 1));
   // v1 -> v2: no hero level yet; start it at the highest level reached so old progress isn't set back.
   const heroLevel = (r.saveVersion as number) === 1 || r.heroLevel === undefined ? maxLevel : num(r.heroLevel, 1, 1);
-  return { saveVersion: 2, coins: num(r.coins, 0), level, maxLevel, stats, stars, heroLevel, xp: num(r.xp, 0) };
+  // v2 -> v3: ad limits start clean.
+  const adUps: SaveData['adUps'] = {};
+  for (const id of STAT_IDS) {
+    const used = num(r.adUps?.[id], 0);
+    if (used > 0) adUps[id] = used;
+  }
+  return { saveVersion: 3, coins: num(r.coins, 0), level, maxLevel, stats, stars, heroLevel, xp: num(r.xp, 0), adUps, heroUpAt: num(r.heroUpAt, 0) };
 }
 
 export function loadSave(): SaveData {

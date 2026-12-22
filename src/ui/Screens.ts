@@ -14,6 +14,12 @@ const STAT_ICON: Record<StatId, string> = {
   length: '🧻',
 };
 
+/** A rewarded-ad button. Absent: the ad is not on offer right now. */
+export interface AdOffer {
+  mul?: number;
+  onAd: () => void;
+}
+
 export interface ResultInfo {
   won: boolean;
   world: World;
@@ -21,6 +27,12 @@ export interface ResultInfo {
   stars: number;
   levelReward: number;
   totalCoins: number;
+  /** Extra coins already paid for a watched ad. */
+  bonus: number;
+  /** "Coins xN" for an ad. */
+  ad: AdOffer | null;
+  /** Redrawn in place: skip the entrance animation. */
+  still?: boolean;
   hero: { xpGained: number; levelBefore: number; level: number; xp: number; xpNext: number };
 }
 
@@ -37,12 +49,26 @@ function heroBar(level: number, xp: number, next: number, gained = 0): string {
 export class Screens {
   constructor(private readonly root: HTMLElement) {}
 
+  /** While an ad is on, menu buttons must not react (keyboard included). */
+  setInert(on: boolean): void {
+    this.root.inert = on;
+  }
+
+  /** Short message over any screen. */
+  toast(text: string): void {
+    const el = document.createElement('div');
+    el.className = 'toast';
+    el.textContent = text;
+    el.addEventListener('animationend', () => el.remove());
+    this.root.parentElement?.append(el);
+  }
+
   hide(): void {
     this.root.innerHTML = '';
     this.root.classList.remove('open');
   }
 
-  menu(save: SaveData, onPlay: () => void, onShop: () => void): void {
+  menu(save: SaveData, onPlay: () => void, onShop: () => void, heroUp: AdOffer | null): void {
     const coarse = window.matchMedia('(pointer: coarse)').matches;
     this.show(
       `<div class="panel menu">
@@ -50,11 +76,23 @@ export class Screens {
         <div class="logo-scrap"></div>
         <div class="menu-row"><span class="chip">${levelIcon(save.level)}${t('menu.level', { n: save.level })}</span>${coinChip(save.coins)}</div>
         ${heroBar(save.heroLevel, save.xp, xpToNext(save.heroLevel))}
+        ${heroUp ? `<button class="ad-btn" data-act="heroUp">${t('ad.heroUp')}</button>` : ''}
         <button class="big-btn" data-act="play">${t('play')}</button>
         <button class="mid-btn" data-act="shop">${t('shop')}</button>
         ${coarse ? '' : `<div class="hint">${t('controls.pc')}</div>`}
       </div>`,
-      { play: onPlay, shop: onShop },
+      { play: onPlay, shop: onShop, heroUp: () => heroUp?.onAd() },
+    );
+  }
+
+  /** Out of lives: come back for an ad, or end the level. */
+  revive(onAd: () => void, onNo: () => void): void {
+    this.show(
+      `<div class="panel lose"><div class="title">${t('revive.title')}</div>
+       <div class="logo-scrap"></div>
+       <button class="ad-btn" data-act="ad">${t('ad.revive')}</button>
+       <button class="mid-btn" data-act="no">${t('ad.no')}</button></div>`,
+      { ad: onAd, no: onNo },
     );
   }
 
@@ -72,11 +110,12 @@ export class Screens {
     const tile = (icon: string, v: string | number) => `<div class="tile"><span class="tile-icon">${icon}</span><b>${v}</b></div>`;
     const stars = [1, 2, 3].map((i) => `<span class="star ${i <= r.stars ? 'on' : ''}" style="animation-delay:${0.25 + i * 0.25}s">★</span>`).join('');
     this.show(
-      `<div class="panel ${r.won ? 'win' : 'lose'}">
+      `<div class="panel ${r.won ? 'win' : 'lose'}${r.still ? ' no-anim' : ''}">
         <div class="title">${t(r.won ? 'win.title' : 'lose.title')}</div>
         ${r.won ? `<div class="stars">${stars}</div>` : ''}
         <div class="tiles">${tile('👊', w.knockouts)}${tile('🌀', w.flushes)}${tile('🔥', `x${w.bestCombo}`)}</div>
-        <div class="gain-coins">+${w.coins + r.levelReward} <span class="coin-icon"></span></div>
+        <div class="gain-coins">+${w.coins + r.levelReward + r.bonus} <span class="coin-icon"></span></div>
+        ${r.ad ? `<button class="ad-btn" data-act="ad">${t('ad.coins', { n: r.ad.mul ?? 2 })} <span class="coin-icon"></span></button>` : ''}
         ${r.hero.level > r.hero.levelBefore ? `<div class="hero-up">${t('hero.levelUp', { n: r.hero.level })}</div>` : ''}
         ${heroBar(r.hero.level, r.hero.xp, r.hero.xpNext, r.hero.xpGained)}
         <div class="btn-row">
@@ -84,7 +123,7 @@ export class Screens {
           <button class="big-btn" data-act="main">${r.won ? '▶' : '↻'} ${t(r.won ? 'next' : 'again')}</button>
         </div>
       </div>`,
-      { main: onMain, shop: onShop },
+      { main: onMain, shop: onShop, ad: () => r.ad?.onAd() },
     );
   }
 
@@ -105,8 +144,17 @@ export class Screens {
     );
   }
 
-  /** Upgrade screen. onBuy returns true if bought; the screen redraws itself. */
-  shop(save: SaveData, onBuy: (id: StatId) => boolean, onPlay: () => void, onBack: () => void): void {
+  /**
+   * Upgrade screen. onBuy returns true if bought; the screen redraws itself.
+   * freeUp: a free upgrade for an ad, where canUse says so; onAd resolves to true if it was given.
+   */
+  shop(
+    save: SaveData,
+    onBuy: (id: StatId) => boolean,
+    onPlay: () => void,
+    onBack: () => void,
+    freeUp: { canUse: (id: StatId) => boolean; onAd: (id: StatId) => Promise<boolean> },
+  ): void {
     const cards = STAT_IDS.map((id) => {
       const lvl = save.stats[id];
       const maxed = isMaxed(lvl);
@@ -118,6 +166,7 @@ export class Screens {
           <div class="card-name">${t(`stat.${id}`)} <span class="card-lvl">${t('shop.lvl', { n: lvl })}</span></div>
           <div class="card-val">${statValueText(id, lvl)}${maxed ? '' : ` → <b>${statValueText(id, lvl + 1)}</b>`}</div>
         </div>
+        ${freeUp.canUse(id) ? `<button class="ad-btn small" data-ad="${id}" aria-label="${t('ad.statUp')}">${t('ad.statUp')}</button>` : ''}
         <button class="buy-btn" data-buy="${id}" ${can ? '' : 'disabled'}>${maxed ? t('shop.max') : `<span class="coin-icon small"></span>${cost}`}</button>
       </div>`;
     }).join('');
@@ -132,17 +181,24 @@ export class Screens {
       </div>`,
       { play: onPlay, back: onBack },
     );
+    const redraw = (id: StatId) => {
+      const scroll = this.root.querySelector('.cards')?.scrollTop ?? 0;
+      this.shop(save, onBuy, onPlay, onBack, freeUp);
+      const cards = this.root.querySelector('.cards');
+      if (cards) cards.scrollTop = scroll;
+      this.root.querySelector('.panel')?.classList.add('no-anim');
+      this.root.querySelector(`[data-buy="${id}"]`)?.closest('.card')?.classList.add('bought');
+    };
     this.root.querySelectorAll<HTMLButtonElement>('[data-buy]').forEach((b) => {
+      const id = b.dataset.buy as StatId;
       b.addEventListener('click', () => {
-        const id = b.dataset.buy as StatId;
-        if (onBuy(id)) {
-          const scroll = this.root.querySelector('.cards')?.scrollTop ?? 0;
-          this.shop(save, onBuy, onPlay, onBack);
-          const cards = this.root.querySelector('.cards');
-          if (cards) cards.scrollTop = scroll;
-          this.root.querySelector('.panel')?.classList.add('no-anim');
-          this.root.querySelector(`[data-buy="${id}"]`)?.closest('.card')?.classList.add('bought');
-        }
+        if (onBuy(id)) redraw(id);
+      });
+    });
+    this.root.querySelectorAll<HTMLButtonElement>('[data-ad]').forEach((b) => {
+      const id = b.dataset.ad as StatId;
+      b.addEventListener('click', async () => {
+        if (await freeUp.onAd(id)) redraw(id);
       });
     });
   }

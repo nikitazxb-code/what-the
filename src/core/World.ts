@@ -1122,8 +1122,27 @@ export class World {
       }
       return;
     }
-    // Jump back onto the rim at the nearest point.
     if (f.fallSide === 'out') f.wetness = 0;
+    this.jumpBack(f);
+  }
+
+  /** The hero ran out of lives (not: lost the duck) and may be brought back. */
+  get canRevive(): boolean {
+    return this.state === 'lost' && this.lives <= 0;
+  }
+
+  /** One more life: the hero jumps back dry and the level goes on where it stopped. */
+  revive(): void {
+    if (!this.canRevive) return;
+    this.state = 'playing';
+    this.endTimer = -1;
+    this.lives = 1;
+    this.player.wetness = 0;
+    this.jumpBack(this.player);
+  }
+
+  /** The hero jumps back onto the rim at the nearest point. */
+  private jumpBack(f: Fighter): void {
     const F = ringFrame(f.x, f.z, FA);
     f.spawn = { style: 'jump', fx: f.x, fy: f.y, fz: f.z, tx: F.cx, tz: F.cz, dur: BALANCE.respawn.jumpDuration, peak: 4 };
     f.vx = f.vz = f.vy = 0;
