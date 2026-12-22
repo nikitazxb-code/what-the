@@ -4,6 +4,7 @@
   "play": "ИГРАТЬ",
   "again": "ЕЩЁ РАЗ",
   "resume": "ПРОДОЛЖИТЬ",
+  "sound": "Звук",
   "pause": "ПАУЗА",
   "hud.wave": "🌊 {n}/{total}",
   "hud.enemies": "👾 {n}",

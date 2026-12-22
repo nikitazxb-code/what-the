@@ -20,6 +20,11 @@ export interface AdOffer {
   onAd: () => void;
 }
 
+export interface SoundToggle {
+  on: () => boolean;
+  toggle: () => void;
+}
+
 export interface ResultInfo {
   won: boolean;
   world: World;
@@ -68,7 +73,7 @@ export class Screens {
     this.root.classList.remove('open');
   }
 
-  menu(save: SaveData, onPlay: () => void, onShop: () => void, heroUp: AdOffer | null): void {
+  menu(save: SaveData, onPlay: () => void, onShop: () => void, heroUp: AdOffer | null, sound: SoundToggle): void {
     const coarse = window.matchMedia('(pointer: coarse)').matches;
     this.show(
       `<div class="panel menu">
@@ -83,6 +88,7 @@ export class Screens {
       </div>`,
       { play: onPlay, shop: onShop, heroUp: () => heroUp?.onAd() },
     );
+    this.addSoundButton(sound);
   }
 
   /** Out of lives: come back for an ad, or end the level. */
@@ -96,13 +102,14 @@ export class Screens {
     );
   }
 
-  pause(onResume: () => void, onMenu: () => void): void {
+  pause(onResume: () => void, onMenu: () => void, sound: SoundToggle): void {
     this.show(
       `<div class="panel"><div class="title">${t('pause')}</div>
        <button class="big-btn" data-act="resume">${t('resume')}</button>
        <button class="mid-btn" data-act="menu">${t('menu')}</button></div>`,
       { resume: onResume, menu: onMenu },
     );
+    this.addSoundButton(sound);
   }
 
   results(r: ResultInfo, onMain: () => void, onShop: () => void): void {
@@ -201,6 +208,21 @@ export class Screens {
         if (await freeUp.onAd(id)) redraw(id);
       });
     });
+  }
+
+  private addSoundButton(sound: SoundToggle): void {
+    const b = document.createElement('button');
+    b.className = 'sound-btn';
+    b.setAttribute('aria-label', t('sound'));
+    // Drawn, not an emoji: looks the same everywhere.
+    b.innerHTML = `<svg viewBox="0 0 24 24"><path class="body" d="M3 9h4l6-5v16l-6-5H3z"/><path class="waves" d="M16 8.5a5 5 0 0 1 0 7M18.5 6a8.5 8.5 0 0 1 0 12"/><path class="cross" d="M16 9l6 6M22 9l-6 6"/></svg>`;
+    const draw = () => b.classList.toggle('off', !sound.on());
+    b.addEventListener('click', () => {
+      sound.toggle();
+      draw();
+    });
+    draw();
+    this.root.querySelector('.panel')?.append(b);
   }
 
   private show(html: string, actions: Record<string, () => void>): void {

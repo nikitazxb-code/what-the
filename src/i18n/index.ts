@@ -5,14 +5,10 @@ type Dict = Record<string, string | string[]>;
 const dicts: Record<string, Dict> = { ru, en };
 let lang = 'ru';
 
-export function setLang(l: string): void {
-  lang = dicts[l] ? l : 'en';
+/** Any language tag: Russian for its neighbours too, English for everyone else. */
+export function setLang(tag: string): void {
+  lang = ['ru', 'be', 'uk', 'kk'].includes(tag.slice(0, 2).toLowerCase()) ? 'ru' : 'en';
   document.documentElement.lang = lang;
-}
-
-export function detectLang(): void {
-  const n = (navigator.language || 'en').slice(0, 2).toLowerCase();
-  setLang(['ru', 'be', 'uk', 'kk'].includes(n) ? 'ru' : 'en');
 }
 
 function raw(key: string): string | string[] {

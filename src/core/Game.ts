@@ -3,18 +3,20 @@ import type { AdService, RewardedPlacement } from '../ads/AdService';
 import { RING } from '../arena/ring';
 import { BALANCE } from '../config/balance';
 import { BEAT } from '../entities/bosses/shkibidon';
+import { MuteState } from '../audio/MuteState';
 import { Music } from '../audio/Music';
 import { Sfx } from '../audio/Sfx';
 import { enemyName } from '../entities/enemies/nameGenerator';
 import { FxText } from '../fx/FxText';
 import { t, tRandom } from '../i18n';
 import { getLevel, levelReward } from '../levels/levels';
-import { loadSave, writeSave, type SaveData } from '../platform/save';
+import type { PlatformSDK } from '../platform/PlatformSDK';
+import type { SaveData } from '../platform/save';
 import { addXp, levelXp, skillsOpenedAt, stageForLevel, stageHas, xpToNext } from '../entities/player/stages';
 import { computePlayerStats, isMaxed, statCost, type StatId } from '../progression/stats';
 import { GameRenderer } from '../render/Renderer';
 import { Hud } from '../ui/Hud';
-import { Screens } from '../ui/Screens';
+import { Screens, type SoundToggle } from '../ui/Screens';
 import { EventBus } from './EventBus';
 import type { GameEvents } from './events';
 import { Input } from './Input';
@@ -30,6 +32,10 @@ export class Game {
   private readonly input: Input;
   private readonly sfx = new Sfx();
   private readonly music = new Music();
+  private readonly mute = new MuteState((m) => {
+    this.sfx.setMuted(m);
+    this.music.setMuted(m);
+  });
   private readonly hud: Hud;
   private readonly screens: Screens;
   private readonly fx: FxText;
@@ -40,11 +46,13 @@ export class Game {
   private acc = 0;
   private last = performance.now();
   private hitstop = 0;
-  private save: SaveData = loadSave();
   private readonly night: HTMLElement;
   private nightPx = 0;
 
-  constructor() {
+  constructor(
+    private readonly platform: PlatformSDK,
+    private readonly save: SaveData,
+  ) {
     const $ = (id: string) => document.getElementById(id)!;
     this.renderer = new GameRenderer($('game') as HTMLCanvasElement, $('labels'));
     this.input = new Input($('game') as HTMLCanvasElement, $('touch'));
@@ -54,9 +62,16 @@ export class Game {
     this.screens = new Screens($('screens'));
     this.fx = new FxText($('fx'));
     this.night = $('night');
-    this.ads = createAds($('app'), {
+    this.ads = createAds($('app'), platform, {
       onStart: () => this.setAdOpen(true),
       onEnd: () => this.setAdOpen(false),
+    });
+
+    this.mute.set('user', save.muted);
+    platform.onAudio((on) => this.mute.set('platform', !on));
+    platform.onPause((on) => {
+      this.mute.set('platformPause', on);
+      if (on && this.phase === 'playing') this.pause();
     });
 
     this.newWorld();
@@ -87,7 +102,23 @@ export class Game {
       () => this.start(),
       () => this.showShop(() => this.showMenu()),
       this.canHeroUp() ? { onAd: () => void this.heroUp() } : null,
+      this.soundToggle(),
     );
+  }
+
+  private store(): void {
+    this.platform.save(JSON.stringify(this.save));
+  }
+
+  private soundToggle(): SoundToggle {
+    return {
+      on: () => !this.save.muted,
+      toggle: () => {
+        this.save.muted = !this.save.muted;
+        this.mute.set('user', this.save.muted);
+        this.store();
+      },
+    };
   }
 
   // ---------- ads ----------
@@ -95,8 +126,7 @@ export class Game {
   /** The game stands still and silent while an ad is on. */
   private setAdOpen(on: boolean): void {
     this.adOpen = on;
-    this.sfx.setMuted(on);
-    this.music.setMuted(on);
+    this.mute.set('ad', on);
     this.screens.setInert(on);
   }
 
@@ -119,7 +149,7 @@ export class Game {
     const before = stageForLevel(this.save.heroLevel).n;
     this.save.heroLevel++;
     this.save.heroUpAt = Date.now();
-    writeSave(this.save);
+    this.store();
     const stage = stageForLevel(this.save.heroLevel).n;
     this.sfx.init();
     if (stage > before) {
@@ -139,7 +169,7 @@ export class Game {
     if (!(await this.watchAd('statUp'))) return false;
     this.save.stats[id]++;
     this.save.adUps[id] = (this.save.adUps[id] ?? 0) + 1;
-    writeSave(this.save);
+    this.store();
     this.sfx.init();
     this.sfx.upgrade();
     return true;
@@ -188,7 +218,7 @@ export class Game {
     if (isMaxed(lvl) || this.save.coins < cost) return false;
     this.save.coins -= cost;
     this.save.stats[id] = lvl + 1;
-    writeSave(this.save);
+    this.store();
     this.sfx.init();
     this.sfx.upgrade();
     return true;
@@ -196,7 +226,6 @@ export class Game {
 
   private start(): void {
     this.sfx.init();
-    this.sfx.setMuted(false);
     this.newWorld();
     // Boss fights have their own song (synth, timed to the boss's attacks).
     if (this.world.level.boss) this.music.stop();
@@ -206,6 +235,7 @@ export class Game {
     this.fx.clear();
     this.setPhase('playing');
     const { boss, type, id } = this.world.level;
+    this.platform.levelEvent('level_started', id);
     if (boss) this.fx.banner(this.bossName(), 'boss');
     else this.fx.banner(type ? t(`type.${type}`) : t('intro', { n: id }), 'intro');
   }
@@ -235,28 +265,26 @@ export class Game {
 
   private pause(): void {
     this.setPhase('paused');
-    this.sfx.setMuted(true);
-    this.music.setMuted(true);
+    this.mute.set('pause', true);
     this.screens.pause(
       () => this.resume(),
       async () => {
         // Leaving keeps what was earned so far (coins and XP).
         this.save.coins += this.world.coins;
         this.gainXp(levelXp(this.world.knockouts, this.world.flushes, false, this.world.level.id));
-        writeSave(this.save);
+        this.store();
         // The menu first: the level is over before the ad, so nothing can resume it.
         this.showMenu();
         await this.ads.interstitial('toMenu');
-        this.sfx.setMuted(false);
-        this.music.setMuted(false);
+        this.mute.set('pause', false);
       },
+      this.soundToggle(),
     );
   }
 
   private resume(): void {
     this.screens.hide();
-    this.sfx.setMuted(false);
-    this.music.setMuted(false);
+    this.mute.set('pause', false);
     this.setPhase('playing');
     this.last = performance.now();
   }
@@ -601,6 +629,7 @@ export class Game {
     this.save.coins += earned;
     this.save.adUps = {};
     this.ads.levelFinished();
+    this.platform.levelEvent(won ? 'level_completed' : 'level_failed', n);
     const xpGained = levelXp(w.knockouts, w.flushes, won, n);
     const before = { level: this.save.heroLevel, stage: stageForLevel(this.save.heroLevel).n };
     this.gainXp(xpGained);
@@ -610,7 +639,7 @@ export class Game {
       this.save.maxLevel = Math.max(this.save.maxLevel, n + 1);
       this.save.stars[n] = Math.max(this.save.stars[n] ?? 0, stars);
     }
-    writeSave(this.save);
+    this.store();
     if (won) this.sfx.win();
     else this.sfx.lose();
     const hero = {
@@ -635,7 +664,7 @@ export class Game {
       if (!(await this.watchAd('levelReward'))) return;
       bonus = earned * (mul - 1);
       this.save.coins += bonus;
-      writeSave(this.save);
+      this.store();
       this.sfx.init();
       this.sfx.upgrade();
       drawResults();

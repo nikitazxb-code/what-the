@@ -12,6 +12,7 @@ function setup(over: Partial<AdAdapter> = {}, config = AD_CONFIG.dev) {
   const log: string[] = [];
   let time = 0;
   const adapter = {
+    rewardedSupported: over.rewardedSupported ?? true,
     showRewarded: vi.fn(over.showRewarded ?? (async () => 'rewarded' as const)),
     showInterstitial: vi.fn(over.showInterstitial ?? (async () => true)),
   };

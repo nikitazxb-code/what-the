@@ -1,4 +1,4 @@
-// Publishes the production build (dist/) to the gh-pages branch of the "origin" remote.
+// Publishes the production build (dist/web/) to the gh-pages branch of the "origin" remote.
 // GitHub Pages serves that branch. Run with: npm run deploy (it builds first).
 import { execFileSync } from 'node:child_process';
 import { cpSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
@@ -15,7 +15,7 @@ const head = git(['rev-parse', '--short', 'HEAD'], root);
 const who = ['user.name', 'user.email'].flatMap((k) => ['-c', `${k}=${git(['config', k], root)}`]);
 const tmp = mkdtempSync(join(tmpdir(), 'what-the-pages-'));
 try {
-  cpSync(join(root, 'dist'), tmp, { recursive: true });
+  cpSync(join(root, 'dist', 'web'), tmp, { recursive: true });
   // No Jekyll processing: serve the files as they are.
   writeFileSync(join(tmp, '.nojekyll'), '');
   git(['init', '-q', '-b', 'gh-pages'], tmp);

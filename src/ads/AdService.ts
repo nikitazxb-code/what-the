@@ -7,6 +7,7 @@ export type RewardedResult = 'rewarded' | 'skipped' | 'failed';
 
 /** One ad SDK. Promises settle when the ad is closed (or could not be shown). */
 export interface AdAdapter {
+  readonly rewardedSupported: boolean;
   showRewarded(placement: RewardedPlacement): Promise<RewardedResult>;
   /** Resolves to true if an ad was really shown. */
   showInterstitial(placement: InterstitialPlacement): Promise<boolean>;
@@ -35,7 +36,7 @@ export class AdService {
 
   /** False: hide every ad button. */
   get available(): boolean {
-    return this.config.enabled && this.adapter !== null;
+    return this.config.enabled && !!this.adapter?.rewardedSupported;
   }
 
   levelFinished(): void {
@@ -56,7 +57,7 @@ export class AdService {
   async interstitial(placement: InterstitialPlacement): Promise<void> {
     const a = this.adapter;
     const L = this.config.interstitial;
-    if (!a || !this.available || this.busy) return;
+    if (!a || !this.config.enabled || this.busy) return;
     if (this.levelsSinceAd < L.everyLevels || this.now() - this.lastAdAt < L.cooldown) return;
     if (await this.run(() => a.showInterstitial(placement), false)) this.adShown();
   }

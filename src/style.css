@@ -226,3 +226,12 @@ body { font-family: 'Trebuchet MS', 'Arial Rounded MT Bold', 'Segoe UI', system-
   .card .buy-btn { min-width: 70px; padding: 8px 6px; }
   .ad-btn.small { padding: 2px; font-size: 18px; }
 }
+
+.panel { position: relative; }
+.sound-btn { position: absolute; top: 12px; right: 12px; width: 64px; height: 64px; padding: 12px; border: 4px solid #1d1424; border-radius: 18px; background: #c9ecff; box-shadow: 0 5px 0 #1d1424; cursor: pointer; }
+.sound-btn:active { transform: translateY(4px); box-shadow: 0 1px 0 #1d1424; }
+.sound-btn svg { display: block; width: 100%; height: 100%; fill: none; stroke: #1d1424; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
+.sound-btn .body { fill: #1d1424; }
+.sound-btn .cross, .sound-btn.off .waves { display: none; }
+.sound-btn.off { background: #e3dccd; }
+.sound-btn.off .cross { display: inline; stroke: #ff3d6e; }

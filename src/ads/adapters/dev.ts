@@ -5,6 +5,8 @@ const SECONDS = 2;
 
 /** Fake ads for local development: an overlay with a countdown; ✕ closes it early (no reward). */
 export class DevAdAdapter implements AdAdapter {
+  readonly rewardedSupported = true;
+
   constructor(private readonly root: HTMLElement) {}
 
   async showRewarded() {

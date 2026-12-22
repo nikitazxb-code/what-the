@@ -1,9 +1,6 @@
 import { STAT_IDS, defaultStatLevels, type StatId, type StatLevels } from '../progression/stats';
 
-/**
- * Versioned save. Today it lives in localStorage; platform SDK cloud saves will
- * plug in here later (see CLAUDE.md). Never break old saves: add migrations.
- */
+/** Versioned save; the platform keeps it (see PlatformSDK). Never break old saves: add migrations. */
 export interface SaveData {
   saveVersion: 3;
   coins: number;
@@ -21,12 +18,12 @@ export interface SaveData {
   adUps: Partial<Record<StatId, number>>;
   /** When (Date.now) the last "+1 hero level" ad was watched. Added in v3. */
   heroUpAt: number;
+  /** The player turned the sound off. Added in v3. */
+  muted: boolean;
 }
 
-const KEY = 'roll-of-fury-save';
-
 export function newSave(): SaveData {
-  return { saveVersion: 3, coins: 0, level: 1, maxLevel: 1, stats: defaultStatLevels(), stars: {}, heroLevel: 1, xp: 0, adUps: {}, heroUpAt: 0 };
+  return { saveVersion: 3, coins: 0, level: 1, maxLevel: 1, stats: defaultStatLevels(), stars: {}, heroLevel: 1, xp: 0, adUps: {}, heroUpAt: 0, muted: false };
 }
 
 export function migrate(raw: unknown): SaveData {
@@ -50,22 +47,14 @@ export function migrate(raw: unknown): SaveData {
     const used = num(r.adUps?.[id], 0);
     if (used > 0) adUps[id] = used;
   }
-  return { saveVersion: 3, coins: num(r.coins, 0), level, maxLevel, stats, stars, heroLevel, xp: num(r.xp, 0), adUps, heroUpAt: num(r.heroUpAt, 0) };
+  return { saveVersion: 3, coins: num(r.coins, 0), level, maxLevel, stats, stars, heroLevel, xp: num(r.xp, 0), adUps, heroUpAt: num(r.heroUpAt, 0), muted: r.muted === true };
 }
 
-export function loadSave(): SaveData {
+/** From what the platform stored: JSON text, or an object if its SDK has parsed it. */
+export function parseSave(stored: unknown): SaveData {
   try {
-    const s = localStorage.getItem(KEY);
-    return migrate(s ? JSON.parse(s) : null);
+    return migrate(typeof stored === 'string' ? JSON.parse(stored) : stored);
   } catch {
     return newSave();
-  }
-}
-
-export function writeSave(d: SaveData): void {
-  try {
-    localStorage.setItem(KEY, JSON.stringify(d));
-  } catch {
-    // Storage may be blocked (private mode, iframe policies): the game still works for this session.
   }
 }

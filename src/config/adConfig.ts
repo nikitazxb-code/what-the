@@ -1,5 +1,5 @@
 /** Every ad limit and cooldown lives here, per platform (ТЗ 9). */
-export type AdPlatform = 'none' | 'dev' | 'youtube';
+export type AdPlatform = 'none' | 'dev' | 'playgama' | 'youtube';
 
 export interface AdConfig {
   /** Off: no adapter is created, ad buttons never show and nothing interrupts the game. */
@@ -32,6 +32,8 @@ export const AD_CONFIG: Record<AdPlatform, AdConfig> = {
   /** Plain web build (GitHub Pages): no ad SDK there. */
   none: { ...BASE, enabled: false },
   dev: BASE,
+  /** The Bridge keeps its own delay between interstitials and asks games not to add another. */
+  playgama: { ...BASE, interstitial: { cooldown: 0, everyLevels: 1 } },
   /** Playables: ads inside the game are not allowed. */
   youtube: { ...BASE, enabled: false },
 };

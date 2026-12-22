@@ -16,11 +16,12 @@
 ```
 npm install
 npm run dev        # дев-сервер Vite
-npm run build      # прод-сборка в dist/
+npm run build      # прод-сборка для веба (GitHub Pages) в dist/web/
+npm run build:playgama  # сборка для Playgama в dist/playgama/ (SDK внутри)
 npm run build:all  # сборки под все площадки (dist/<platform>/)
 npm run test       # vitest
 npm run lint
-npm run deploy     # сборка + выкладка dist/ в ветку gh-pages (GitHub Pages, ссылка для игры)
+npm run deploy     # сборка + выкладка dist/web/ в ветку gh-pages (GitHub Pages, ссылка для игры)
 ```
 Если скрипта ещё нет — создай его, когда понадобится, и обнови этот список.
 

@@ -6,6 +6,8 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
+    "build:playgama": "tsc --noEmit && vite build --mode playgama",
+    "build:all": "npm run build && npm run build:playgama",
     "preview": "vite preview",
     "test": "vitest run",
     "lint": "tsc --noEmit",
@@ -15,6 +17,7 @@
     "three": "^0.187.0"
   },
   "devDependencies": {
+    "@playgama/bridge": "2.5.3",
     "@types/three": "^0.187.0",
     "typescript": "^7.1.2",
     "vite": "^8.4.4",
