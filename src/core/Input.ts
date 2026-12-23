@@ -1,4 +1,5 @@
 import { t } from '../i18n';
+import { rich } from '../ui/icons';
 
 export interface FrameInput {
   /** Screen-space stick: x right, y up, length 0..1. */
@@ -7,6 +8,7 @@ export interface FrameInput {
   attack: boolean;
   dash: boolean;
   ability: boolean;
+  ult: boolean;
 }
 
 /** Keyboard + mouse + touch (floating stick on the left, buttons on the right). */
@@ -18,6 +20,7 @@ export class Input {
   private touchHeld = false;
   private dashPressed = false;
   private abilityPressed = false;
+  private ultPressed = false;
   private joy = { x: 0, y: 0 };
   private joyPointer: number | null = null;
   private joyOrigin = { x: 0, y: 0 };
@@ -32,6 +35,7 @@ export class Input {
       if (e.code === 'KeyJ') this.attackPressed = true;
       if (e.code === 'KeyK' || e.code === 'ShiftLeft' || e.code === 'ShiftRight') this.dashPressed = true;
       if (e.code === 'KeyL') this.abilityPressed = true;
+      if (e.code === 'Space') this.ultPressed = true;
     });
     window.addEventListener('keyup', (e) => this.keys.delete(e.code));
     window.addEventListener('blur', () => {
@@ -52,7 +56,8 @@ export class Input {
       <div class="joy-zone"></div>
       <div class="joy-base"><div class="joy-knob"></div></div>
       <button class="tbtn tbtn-dash">${t('btn.dash')}</button>
-      <button class="tbtn tbtn-ability">${t('btn.ability')}</button>
+      <button class="tbtn tbtn-ability">${rich(t('btn.ability'))}</button>
+      <button class="tbtn tbtn-ult">${rich(t('btn.ult'))}</button>
       <button class="tbtn tbtn-attack">${t('btn.attack')}</button>`;
     this.base = touchRoot.querySelector('.joy-base')!;
     this.knob = touchRoot.querySelector('.joy-knob')!;
@@ -80,6 +85,7 @@ export class Input {
     );
     press('.tbtn-dash', () => (this.dashPressed = true));
     press('.tbtn-ability', () => (this.abilityPressed = true));
+    press('.tbtn-ult', () => (this.ultPressed = true));
 
     zone.addEventListener('pointerdown', (e) => {
       if (this.joyPointer !== null) return;
@@ -115,6 +121,8 @@ export class Input {
 
   setEnabled(on: boolean): void {
     this.touchUi.style.visibility = on ? 'visible' : 'hidden';
+    // Presses made on menus must not fire when play resumes.
+    this.attackPressed = this.dashPressed = this.abilityPressed = this.ultPressed = false;
     if (!on) {
       this.mouseHeld = this.touchHeld = false;
       this.joy = { x: 0, y: 0 };
@@ -151,10 +159,11 @@ export class Input {
       y = this.joy.y;
     }
     const held = this.mouseHeld || this.touchHeld || k.has('KeyJ');
-    const out = { x, y, attack: this.attackPressed || held, dash: this.dashPressed, ability: this.abilityPressed };
+    const out = { x, y, attack: this.attackPressed || held, dash: this.dashPressed, ability: this.abilityPressed, ult: this.ultPressed };
     this.attackPressed = false;
     this.dashPressed = false;
     this.abilityPressed = false;
+    this.ultPressed = false;
     return out;
   }
 }

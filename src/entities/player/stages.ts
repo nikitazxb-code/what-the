@@ -11,22 +11,22 @@ export interface StageDef {
   /** Size from the design doc (Ленточка = 1.0). */
   size: number;
   /** Which model the renderer builds. */
-  model: 'scrap' | 'piece' | 'sheet' | 'twoSheets' | 'threeSheets';
+  model: 'scrap' | 'piece' | 'sheet' | 'twoSheets' | 'threeSheets' | 'ribbon' | 'premiumRibbon' | 'halfRoll' | 'roll' | 'megaRoll' | 'emperor';
 }
 
-/** Data from ТЗ 3.1. Later stages reuse the three-sheet model until their own models exist. */
+/** Data from ТЗ 3.1. */
 export const STAGES: StageDef[] = [
   { n: 1, minLevel: 1, size: 0.5, model: 'scrap' },
   { n: 2, minLevel: 3, size: 0.6, model: 'piece' },
   { n: 3, minLevel: 6, size: 0.7, model: 'sheet' },
   { n: 4, minLevel: 10, size: 0.8, model: 'twoSheets' },
   { n: 5, minLevel: 15, size: 0.9, model: 'threeSheets' },
-  { n: 6, minLevel: 20, size: 1.0, model: 'threeSheets' },
-  { n: 7, minLevel: 25, size: 1.1, model: 'threeSheets' },
-  { n: 8, minLevel: 30, size: 1.3, model: 'threeSheets' },
-  { n: 9, minLevel: 35, size: 1.5, model: 'threeSheets' },
-  { n: 10, minLevel: 42, size: 1.8, model: 'threeSheets' },
-  { n: 11, minLevel: 50, size: 2.2, model: 'threeSheets' },
+  { n: 6, minLevel: 20, size: 1.0, model: 'ribbon' },
+  { n: 7, minLevel: 25, size: 1.1, model: 'premiumRibbon' },
+  { n: 8, minLevel: 30, size: 1.3, model: 'halfRoll' },
+  { n: 9, minLevel: 35, size: 1.5, model: 'roll' },
+  { n: 10, minLevel: 42, size: 1.8, model: 'megaRoll' },
+  { n: 11, minLevel: 50, size: 2.2, model: 'emperor' },
 ];
 
 /** Stage each skill opens at. */

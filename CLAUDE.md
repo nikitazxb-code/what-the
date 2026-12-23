@@ -5,6 +5,7 @@
 ## Язык общения
 - Общение с пользователем — по-русски.
 - Код, имена файлов, переменных, коммиты — по-английски.
+- Эмодзи в игре нельзя (модерация площадок): иконки — в `src/ui/icons.ts`, в текстах пишутся как `[name]`.
 - Весь текст, видимый игроку, — только через ключи локализации (`src/i18n/ru.json`, `en.json`), никаких строк в коде.
 
 ## Стек
@@ -16,11 +17,13 @@
 ```
 npm install
 npm run dev        # дев-сервер Vite
-npm run build      # прод-сборка в dist/
+npm run build      # прод-сборка для веба (GitHub Pages) в dist/web/
+npm run build:playgama  # сборка для Playgama в dist/playgama/ (SDK внутри)
 npm run build:all  # сборки под все площадки (dist/<platform>/)
 npm run test       # vitest
 npm run lint
-npm run deploy     # сборка + выкладка dist/ в ветку gh-pages (GitHub Pages, ссылка для игры)
+python scripts/make-sounds.py  # пересобрать звуки (assets/sfx), после правки скрипта
+npm run deploy     # сборка + выкладка dist/web/ в ветку gh-pages (GitHub Pages, ссылка для игры)
 ```
 Если скрипта ещё нет — создай его, когда понадобится, и обнови этот список.
 
@@ -42,7 +45,7 @@ src/
   platform/               # PlatformSDK: save/load, language, gameReady, pause hooks
   audio/                  # AudioManager, mute при рекламе
   i18n/                   # ru.json, en.json, t()
-  config/                 # balance.ts, adConfig.ts, platformConfig.ts
+  config/                 # arenas.ts (вид арен), balance.ts, adConfig.ts, platformConfig.ts
   fx/                     # частицы, хит-стоп, тряска камеры, надписи «СМЫВ!»
 assets/                   # модели (glb), звуки (ogg/mp3), текстуры — всё сжато
 ```
@@ -79,6 +82,7 @@ assets/                   # модели (glb), звуки (ogg/mp3), текст
 
 ## Производительность
 - Цель: 60 FPS на ПК, ≥ 30 FPS на бюджетном Android.
+- Модели собираются из кусочков (`render/characters.ts`), но рисуются запечёнными: `rigs.ts` (персонажи, один меш с костями) и `bake.ts` (неподвижное). Новая подвижная часть персонажа = поле в `CharParts` + строка в `jointsOf`, иначе она не будет двигаться.
 - Low-poly, общие материалы, `InstancedMesh` для частиц/массовых объектов, ≤ 100 draw calls.
 - Пул объектов для врагов, снарядов, частиц — без аллокаций в горячем цикле.
 - Модели — glb с Draco/meshopt, текстуры — KTX2 или маленькие PNG/атласы, звук — ogg + mp3 fallback.

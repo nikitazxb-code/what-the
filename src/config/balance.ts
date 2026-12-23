@@ -59,9 +59,61 @@ export const BALANCE = {
   /** Bath plug in the drain: flushes count as plain knock-offs this long. Q-tip's back end: arc behind it. */
   plug: { duration: 10 },
   poke: { backArcDeg: 110 },
+  /** Toaster: lobs toast at whoever is within range, stays keepAway off. */
+  toast: { range: 9, keepAway: 4.5, every: 2.4, flightTime: 0.8, startY: 1.4, gravity: 22, radius: 0.65, dmg: 7, kb: 5.5 },
+  /** Soap: friction-free time after a hit. */
+  soapSlide: { time: 0.7 },
+  /** Vacuum: pull (acceleration for mass 1) on everyone in the cone in front of it. */
+  suck: { range: 5, arcDeg: 80, duration: 1.8, every: 4.5, pull: 26 },
+  /** Jelly: share of the knockback given back, at most maxKb; only to those close by. */
+  jelly: { share: 0.45, maxKb: 6, range: 2.6 },
+  /** Ninja: teleports to `behind` past the target when it is farther than `from`. */
+  teleport: { from: 1.8, range: 9, behind: 1.25, every: 4 },
+  /** Cactus: pause between pricks. */
+  prick: { cooldown: 1 },
+  /** Microwave: starts the countdown this close, blast radius. */
+  blast: { trigger: 2.6, radius: 2.5, countdown: 1.3, every: 4.5 },
+  /** Watermelon: splits at this wetness; the halves jump apart. */
+  split: { wetness: 60, kb: 5 },
   /** Cockroach: runs away once this wet. */
   flee: { wetness: 35 },
   reward: { knockout: 4, flush: 8, comboWindow: 3, perLevel: 0.05 },
+  /**
+   * Ultimate "Flush" (Space): pulls the tank's handle, the whirlpool drags everyone off the rim into the bowl.
+   * Charge runs 0..1 and starts empty on every level. Enemies it drains pay plain flush coins (no combo multiplier)
+   * and don't charge the next one.
+   */
+  ult: { perFlush: 0.13, perKnockout: 0.05, perBossHit: 0.04, duration: 2, pull: 32, swirl: 9, bossDmg: 30 },
+  /** Special level types (see levels/levelTypes.ts). */
+  levelTypes: {
+    /** King of the Rim: survive this long; enemies keep coming, at most `max` (+perLevel * level) at once. */
+    king: { duration: 45, spawnEvery: 1.1, max: 5, perLevel: 0.2, maxCap: 10, giantChance: 0.07, finaleKb: 15 },
+    /** Slippery Day: milder than the soap event, because it lasts the whole level. */
+    soapDay: { friction: 3.4, accel: 8 },
+    /** Only flushes: smaller waves, because whoever is knocked to the floor comes back (soaked a bit more). */
+    flushOnly: { sizeMul: 0.5, climbWetness: 35 },
+    /** Night: radius (world units) of the hero's light, fully clear and fully dark. Visual only. */
+    night: { clear: 3.6, dark: 6.8 },
+    /**
+     * Guard the duck: enemies go for the duck unless the hero is within `distract` of them. It waddles back to the
+     * middle of the walkway and dries by `dry` % per second. Its softness grows with the enemies' power.
+     */
+    guardDuck: {
+      body: { speed: 1.6, mass: 1.6, radius: 0.5, power: 1, softness: 4 },
+      angle: 0.35,
+      distract: 2.4,
+      dry: 7,
+    },
+    /** Chaos: rules follow each other without a break, never the same one twice in a row. */
+    chaos: {
+      first: 3,
+      every: 10,
+      /** Gravity goes up: weak gravity, and enemies keep bobbing into the air. */
+      lowGravity: { mul: 0.35, hop: 4.5 },
+      giantHero: { scale: 1.7, radius: 1.5, mass: 2.5, power: 1.5 },
+      tinyFoes: { scale: 0.55, radius: 0.65, mass: 0.5, power: 0.6 },
+    },
+  },
   wet: { wetness: 25, slowDuration: 4, slowFactor: 0.6 },
   respawn: { invuln: 1.5, jumpDuration: 0.55, downTime: 0.3 },
   spawn: {
@@ -93,6 +145,23 @@ export const BALANCE = {
   levelScale: { power: 1.06, softness: 1.05, speedPerLevel: 0.015, speedMax: 1.25 },
   /** Coins for finishing a level: base + perLevel * level. */
   levelReward: { base: 15, perLevel: 5 },
+  /**
+   * Chests. Plain: free every `every` seconds, coins = level reward x range. Golden: costs plungers, always a new skin,
+   * or coins once everything is collected. Plungers come from bosses and from the first three stars on a level.
+   */
+  chests: {
+    plain: { every: 3 * 3600, coins: [1, 2.5] as [number, number], plungerChance: 0.35, skinChance: 0.12 },
+    golden: { cost: 10, coinsInstead: [8, 12] as [number, number] },
+    perBoss: 5,
+    perThreeStars: 1,
+  },
+  /** Achievements: what each of the three steps pays (coins: times the reward of the player's level). */
+  feats: { rewards: [{ coins: 2, plungers: 0 }, { coins: 2, plungers: 1 }, { coins: 4, plungers: 3 }] },
+  /** Daily gifts, seven in a row. coins: times the reward of the player's level. coinsInstead: day 7 with every skin found. */
+  daily: {
+    gifts: [{ coins: 1.5 }, { plungers: 1 }, { coins: 2.5 }, { plungers: 2 }, { coins: 4 }, { plungers: 3 }, { skin: true }] as { coins?: number; plungers?: number; skin?: boolean }[],
+    coinsInstead: 10,
+  },
   /** Hero XP: per knockout, extra per flush, for a win (base + per level number). XP to next = nextBase + nextPerLevel * level. */
   xp: { knockout: 5, flush: 3, winBase: 20, winPerLevel: 3, nextBase: 65, nextPerLevel: 40, maxLevel: 60 },
   /** Hero size by stage (ТЗ 3.1 size s): scale = scaleBase + scalePerSize * s, mass multiplier likewise. */

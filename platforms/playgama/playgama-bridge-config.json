@@ -1,0 +1,11 @@
+{
+  "platforms": {},
+  "advertisement": {
+    "interstitial": {
+      "placements": [{ "id": "nextLevel" }, { "id": "toMenu" }]
+    },
+    "rewarded": {
+      "placements": [{ "id": "levelReward" }, { "id": "revive" }, { "id": "statUp" }, { "id": "heroUp" }]
+    }
+  }
+}
