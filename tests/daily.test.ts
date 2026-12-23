@@ -52,7 +52,7 @@ describe('daily gifts', () => {
   });
   it('v4 saves start from the first gift; a broken step is repaired', () => {
     const { dailyDay: _d, dailyStep: _s, ...v4 } = newSave();
-    expect(migrate({ ...v4, saveVersion: 4, plungers: 8 })).toMatchObject({ saveVersion: 5, dailyDay: 0, dailyStep: 0, plungers: 8 });
+    expect(migrate({ ...v4, saveVersion: 4, plungers: 8 })).toMatchObject({ saveVersion: 6, dailyDay: 0, dailyStep: 0, plungers: 8 });
     expect(migrate({ ...newSave(), dailyDay: 50, dailyStep: 6 })).toMatchObject({ dailyDay: 50, dailyStep: 6 });
     expect(migrate({ ...newSave(), dailyStep: 99 }).dailyStep).toBeLessThan(7);
   });

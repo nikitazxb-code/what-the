@@ -82,7 +82,7 @@ describe('outfit', () => {
   });
   it('save keeps it and drops nonsense; old players are paid for beaten bosses', () => {
     const s = migrate({ ...newSave(), skins: ['bucket', 'bucket', 'nope', 'pizza'], outfit: { hat: 'bucket', face: 'shades', print: 'bucket' }, plungers: 3, chestAt: 77 });
-    expect(s).toMatchObject({ saveVersion: 5, skins: ['bucket', 'pizza'], outfit: { hat: 'bucket' }, plungers: 3, chestAt: 77 });
+    expect(s).toMatchObject({ saveVersion: 6, skins: ['bucket', 'pizza'], outfit: { hat: 'bucket' }, plungers: 3, chestAt: 77 });
     expect(Object.keys(s.outfit)).toEqual(['hat']);
     const { plungers: _p, skins: _s, outfit: _o, chestAt: _c, ...v3 } = newSave();
     expect(migrate({ ...v3, saveVersion: 3, level: 12, maxLevel: 12, coins: 7 })).toMatchObject({ plungers: 2 * C.perBoss, skins: [], outfit: {}, chestAt: 0, coins: 7 });

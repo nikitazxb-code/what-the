@@ -155,6 +155,8 @@ export const BALANCE = {
     perBoss: 5,
     perThreeStars: 1,
   },
+  /** Achievements: what each of the three steps pays (coins: times the reward of the player's level). */
+  feats: { rewards: [{ coins: 2, plungers: 0 }, { coins: 2, plungers: 1 }, { coins: 4, plungers: 3 }] },
   /** Daily gifts, seven in a row. coins: times the reward of the player's level. coinsInstead: day 7 with every skin found. */
   daily: {
     gifts: [{ coins: 1.5 }, { plungers: 1 }, { coins: 2.5 }, { plungers: 2 }, { coins: 4 }, { plungers: 3 }, { skin: true }] as { coins?: number; plungers?: number; skin?: boolean }[],

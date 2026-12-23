@@ -2,6 +2,8 @@ import { STAT_IDS, isMaxed, statCost, statValueText, type StatId } from '../prog
 import type { SaveData } from '../platform/save';
 import { BALANCE } from '../config/balance';
 import { SKINS, SLOTS, type SkinId } from '../config/skins';
+import type { FeatId } from '../config/feats';
+import type { FeatView } from '../progression/feats';
 import type { DailyGift } from '../progression/daily';
 import { canOpenGolden, type ChestKind, type Loot } from '../progression/chests';
 import type { World } from '../core/World';
@@ -104,13 +106,24 @@ export class Screens {
     this.root.parentElement?.append(el);
   }
 
+  /** "Achievement!" at the top, out of the fight's way. Several at once go one under another. */
+  featToast(id: FeatId, pic: IconName): void {
+    const host = this.root.parentElement;
+    const el = document.createElement('div');
+    el.className = 'feat-toast';
+    el.style.setProperty('--n', String(host?.querySelectorAll('.feat-toast').length ?? 0));
+    el.innerHTML = `${icon(pic)}<span><small>${t('feats.new')}</small>${t(`feat.${id}`)}</span>`;
+    el.addEventListener('animationend', () => el.remove());
+    host?.append(el);
+  }
+
   hide(): void {
     this.root.innerHTML = '';
     this.root.classList.remove('open');
   }
 
   /** ready: something can be opened (or taken) right now. */
-  menu(save: SaveData, pic: string, onPlay: () => void, onShop: () => void, chests: { ready: boolean; onOpen: () => void }, daily: { ready: boolean; onOpen: () => void }, heroUp: AdOffer | null, sound: SoundToggle): void {
+  menu(save: SaveData, pic: string, onPlay: () => void, onShop: () => void, chests: { ready: boolean; onOpen: () => void }, daily: { ready: boolean; onOpen: () => void }, feats: { ready: boolean; onOpen: () => void }, heroUp: AdOffer | null, sound: SoundToggle): void {
     const coarse = window.matchMedia('(pointer: coarse)').matches;
     this.show(
       `<div class="panel menu">
@@ -125,9 +138,10 @@ export class Screens {
           <button class="mid-btn chests${chests.ready ? ' ready' : ''}" data-act="chests">${icon('chest')} ${t('menu.chests')}</button>
         </div>
         <button class="gift-btn${daily.ready ? ' ready' : ''}" data-act="daily" aria-label="${t('daily.title')}">${icon('gift')}</button>
+        <button class="gift-btn cup-btn${feats.ready ? ' ready' : ''}" data-act="feats" aria-label="${t('feats.title')}">${icon('cup')}</button>
         ${coarse ? '' : `<div class="hint">${rich(t('controls.pc'))}</div>`}
       </div>`,
-      { play: onPlay, shop: onShop, chests: chests.onOpen, daily: daily.onOpen, heroUp: () => heroUp?.onAd() },
+      { play: onPlay, shop: onShop, chests: chests.onOpen, daily: daily.onOpen, feats: feats.onOpen, heroUp: () => heroUp?.onAd() },
     );
     this.addSoundButton(sound);
   }
@@ -158,18 +172,18 @@ export class Screens {
     const tile = (icon: string, v: string | number) => `<div class="tile"><span class="tile-icon">${icon}</span><b>${v}</b></div>`;
     const stars = [1, 2, 3].map((i) => `<span class="star ${i <= r.stars ? 'on' : ''}" style="animation-delay:${0.25 + i * 0.25}s">${icon('star')}</span>`).join('');
     this.show(
-      `<div class="panel ${r.won ? 'win' : 'lose'}${r.still ? ' no-anim' : ''}">
-        <div class="title">${t(r.won ? 'win.title' : 'lose.title')}</div>
+      `<div class="panel results ${r.won ? 'win' : 'lose'}${r.still ? ' no-anim' : ''}">
+        <div><div class="title">${t(r.won ? 'win.title' : 'lose.title')}</div>
         ${r.won ? `<div class="stars">${stars}</div>` : ''}
         <div class="tiles">${tile(icon('fist'), w.knockouts)}${tile(icon('flush'), w.flushes)}${tile(icon('fire'), `x${w.bestCombo}`)}</div>
-        <div class="gain-coins">+${w.coins + r.levelReward + r.bonus} <span class="coin-icon"></span>${r.plungers ? `<span class="gain-plungers">+${r.plungers} ${icon('plunger')}</span>` : ''}</div>
-        ${r.ad ? `<button class="ad-btn" data-act="ad">${adLabel(`${t('ad.coins', { n: r.ad.mul ?? 2 })} <span class="coin-icon small"></span>`)}</button>` : ''}
+        <div class="gain-coins">+${w.coins + r.levelReward + r.bonus} <span class="coin-icon"></span>${r.plungers ? `<span class="gain-plungers">+${r.plungers} ${icon('plunger')}</span>` : ''}</div></div>
+        <div>${r.ad ? `<button class="ad-btn" data-act="ad">${adLabel(`${t('ad.coins', { n: r.ad.mul ?? 2 })} <span class="coin-icon small"></span>`)}</button>` : ''}
         ${r.hero.level > r.hero.levelBefore ? `<div class="hero-up">${rich(t('hero.levelUp', { n: r.hero.level }))}</div>` : ''}
         ${heroBar(r.hero.level, r.hero.xp, r.hero.xpNext, r.hero.xpGained)}
         <div class="btn-row">
           <button class="mid-btn" data-act="shop">${icon('arm')} ${coinChip(r.totalCoins)}</button>
           <button class="big-btn" data-act="main">${icon(r.won ? 'play' : 'retry')} ${t(r.won ? 'next' : 'again')}</button>
-        </div>
+        </div></div>
       </div>`,
       { main: onMain, shop: onShop, ad: () => r.ad?.onAd() },
     );
@@ -325,6 +339,37 @@ export class Screens {
     };
     draw();
     const timer = window.setInterval(() => (card.isConnected ? draw() : window.clearInterval(timer)), 1000);
+  }
+
+  /** Achievements: name, progress and what the next step pays. just: the one just paid (redrawn in place). */
+  feats(save: SaveData, list: FeatView[], onTake: (id: FeatId) => void, onBack: () => void, just?: FeatId): void {
+    // The list itself says it all: no banners over it.
+    this.root.parentElement?.querySelectorAll('.feat-toast').forEach((el) => el.remove());
+    const card = (f: FeatView) => {
+      const done = f.taken >= f.def.goals.length;
+      const cups = f.def.goals.map((_, i) => `<i class="${i < f.taken ? 'on' : ''}"></i>`).join('');
+      const pay = `<span><span class="coin-icon small"></span>${f.reward.coins}</span>${f.reward.plungers ? `<span>${icon('plunger')}${f.reward.plungers}</span>` : ''}`;
+      return `<div class="card feat${f.ready ? ' ready' : ''}${done ? ' done' : ''}${f.def.id === just ? ' bought' : ''}">
+        <div class="card-icon">${icon(f.def.icon)}</div>
+        <div class="card-body">
+          <div class="card-name">${t(`feat.${f.def.id}`)}</div>
+          <div class="feat-what"><span>${t(`feat.${f.def.id}.what`)}</span><span class="feat-steps">${cups}</span></div>
+          <div class="xp-track"><div class="xp-fill" style="width:${Math.min(100, (f.value / f.goal) * 100)}%"></div><b>${done ? f.value : `${Math.min(f.value, f.goal)}/${f.goal}`}</b></div>
+        </div>
+        ${done ? `<div class="feat-done">${icon('check')}</div>` : `<button class="buy-btn feat-pay" data-feat="${f.def.id}" ${f.ready ? '' : 'disabled'}>${pay}</button>`}
+      </div>`;
+    };
+    const scroll = just ? (this.root.querySelector('.cards')?.scrollTop ?? 0) : 0;
+    this.show(
+      `<div class="panel shop feats${just ? ' no-anim' : ''}">
+        <div class="shop-head"><div class="title">${t('feats.title')}</div><span class="chips">${coinChip(save.coins)}${plungerChip(save.plungers)}</span></div>
+        <div class="cards">${list.map(card).join('')}</div>
+        <div class="btn-row"><button class="mid-btn" data-act="back">${t('back')}</button></div>
+      </div>`,
+      { back: onBack },
+    );
+    this.root.querySelector('.cards')!.scrollTop = scroll;
+    this.root.querySelectorAll<HTMLButtonElement>('[data-feat]').forEach((b) => b.addEventListener('click', () => onTake(b.dataset.feat as FeatId)));
   }
 
   /** Seven gifts: taken ones ticked, today's one jumps. */

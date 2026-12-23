@@ -1,10 +1,11 @@
 import { BALANCE } from '../config/balance';
+import { FEATS, FEAT_COUNTERS, type FeatCounter, type FeatId } from '../config/feats';
 import { SLOTS, isSkin, slotOf, type Outfit, type SkinId } from '../config/skins';
 import { STAT_IDS, defaultStatLevels, type StatId, type StatLevels } from '../progression/stats';
 
 /** Versioned save; the platform keeps it (see PlatformSDK). Never break old saves: add migrations. */
 export interface SaveData {
-  saveVersion: 5;
+  saveVersion: 6;
   coins: number;
   /** Level the player plays next. */
   level: number;
@@ -30,10 +31,13 @@ export interface SaveData {
   /** Daily gifts: calendar day of the last one taken (see dayNumber) and which of the seven is next (0-6). Added in v5. */
   dailyDay: number;
   dailyStep: number;
+  /** Achievements: counters, and how many steps of each have been paid. Added in v6. */
+  feats: Partial<Record<FeatCounter, number>>;
+  featsTaken: Partial<Record<FeatId, number>>;
 }
 
 export function newSave(): SaveData {
-  return { saveVersion: 5, coins: 0, level: 1, maxLevel: 1, stats: defaultStatLevels(), stars: {}, heroLevel: 1, xp: 0, adUps: {}, heroUpAt: 0, muted: false, plungers: 0, skins: [], outfit: {}, chestAt: 0, dailyDay: 0, dailyStep: 0 };
+  return { saveVersion: 6, coins: 0, level: 1, maxLevel: 1, stats: defaultStatLevels(), stars: {}, heroLevel: 1, xp: 0, adUps: {}, heroUpAt: 0, muted: false, plungers: 0, skins: [], outfit: {}, chestAt: 0, dailyDay: 0, dailyStep: 0, feats: {}, featsTaken: {} };
 }
 
 export function migrate(raw: unknown): SaveData {
@@ -66,7 +70,12 @@ export function migrate(raw: unknown): SaveData {
     if (id && skins.includes(id) && slotOf(id) === slot) outfit[slot] = id;
   }
   // v4 -> v5: daily gifts start from the first.
-  return { saveVersion: 5, coins: num(r.coins, 0), level, maxLevel, stats, stars, heroLevel, xp: num(r.xp, 0), adUps, heroUpAt: num(r.heroUpAt, 0), muted: r.muted === true, plungers, skins, outfit: outfit as Outfit, chestAt: num(r.chestAt, 0), dailyDay: num(r.dailyDay, 0), dailyStep: num(r.dailyStep, 0) % BALANCE.daily.gifts.length };
+  // v5 -> v6: beaten bosses are known from the level, everything else counts from now.
+  const feats: SaveData['feats'] = r.feats ? {} : { boss: Math.floor((maxLevel - 1) / 5) };
+  for (const id of FEAT_COUNTERS) if (r.feats?.[id]) feats[id] = num(r.feats[id], 0);
+  const featsTaken: SaveData['featsTaken'] = {};
+  for (const { id, goals } of FEATS) if (r.featsTaken?.[id]) featsTaken[id] = Math.min(goals.length, num(r.featsTaken[id], 0));
+  return { saveVersion: 6, coins: num(r.coins, 0), level, maxLevel, stats, stars, heroLevel, xp: num(r.xp, 0), adUps, heroUpAt: num(r.heroUpAt, 0), muted: r.muted === true, plungers, skins, outfit: outfit as Outfit, chestAt: num(r.chestAt, 0), dailyDay: num(r.dailyDay, 0), dailyStep: num(r.dailyStep, 0) % BALANCE.daily.gifts.length, feats, featsTaken };
 }
 
 /** From what the platform stored: JSON text, or an object if its SDK has parsed it. */

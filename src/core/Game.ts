@@ -10,6 +10,7 @@ import { AudioEngine } from '../audio/AudioEngine';
 import { MuteState } from '../audio/MuteState';
 import { Music } from '../audio/Music';
 import { Sfx } from '../audio/Sfx';
+import type { Fighter } from '../entities/fighter';
 import { enemyName } from '../entities/enemies/nameGenerator';
 import { FxText } from '../fx/FxText';
 import { t, tRandom } from '../i18n';
@@ -20,6 +21,8 @@ import { addXp, levelXp, skillsOpenedAt, stageForLevel, stageHas, xpToNext } fro
 import { slotOf, type Outfit, type SkinId, type TrailId } from '../config/skins';
 import { canOpenGolden, chestWait, openChest, plungersFor, toggleSkin, type ChestKind, type Loot } from '../progression/chests';
 import { claimDaily, dailyGifts, dailyReady, dayNumber } from '../progression/daily';
+import { FEATS, type FeatId } from '../config/feats';
+import { anyFeatReady, bestFeat, countFeat, featList, featSteps, takeFeat } from '../progression/feats';
 import { computePlayerStats, isMaxed, statCost, type StatId } from '../progression/stats';
 import { GameRenderer } from '../render/Renderer';
 import { Hud } from '../ui/Hud';
@@ -54,6 +57,8 @@ export class Game {
   private chestAdAt = 0;
   /** The daily gift has been put in front of the player once; after that only the button. */
   private dailyShown = false;
+  /** Achievement steps reached so far: a new one is announced. */
+  private readonly featsSeen = new Map<FeatId, number>();
   private phase: Phase = 'menu';
   private acc = 0;
   private last = performance.now();
@@ -79,6 +84,7 @@ export class Game {
       onEnd: () => this.setAdOpen(false),
     });
 
+    this.checkFeats(false);
     this.renderer.setOutfit(save.outfit);
     this.mute.set('user', save.muted);
     platform.onAudio((on) => this.mute.set('platform', !on));
@@ -128,8 +134,77 @@ export class Game {
       () => this.showShop(() => this.showMenu()),
       { ready: chestWait(this.save, Date.now()) === 0 || canOpenGolden(this.save), onOpen: () => this.showWardrobe() },
       { ready: this.dailyReady(), onOpen: () => this.showDaily() },
+      { ready: anyFeatReady(this.save), onOpen: () => this.showFeats() },
       this.canHeroUp() ? { onAd: () => void this.heroUp() } : null,
       this.soundToggle(),
+    );
+  }
+
+  // ---------- achievements ----------
+
+  /** Announces the steps reached since the last look. */
+  private checkFeats(announce = true): void {
+    for (const def of FEATS) {
+      const n = featSteps(this.save, def);
+      if (n <= (this.featsSeen.get(def.id) ?? 0)) continue;
+      this.featsSeen.set(def.id, n);
+      if (!announce) continue;
+      this.screens.featToast(def.id, def.icon);
+      this.sfx.upgrade();
+    }
+  }
+
+  /** Counts what the player does in a fight. Kept with the save, written when the level ends. */
+  private bindFeats(): void {
+    const b = this.bus;
+    const add = (id: Parameters<typeof countFeat>[1]) => {
+      countFeat(this.save, id);
+      this.checkFeats();
+    };
+    const elite = (f: Fighter) => {
+      if (f.elite || f.elitePaid) add('elite');
+    };
+    b.on('flush', ({ fighter, combo }) => {
+      bestFeat(this.save, 'combo', combo);
+      add('flush');
+      elite(fighter);
+    });
+    b.on('knockout', ({ fighter }) => {
+      // Into a plugged bowl: neither the floor nor a flush.
+      if (fighter.fallSide === 'out') add('floor');
+      elite(fighter);
+    });
+    b.on('twinFlush', () => add('flush'));
+    b.on('bossFlush', () => {
+      add('flush');
+      add('boss');
+    });
+    b.on('planeGone', ({ hit }) => {
+      if (hit) add('plane');
+    });
+    b.on('slip', ({ fighter }) => {
+      if (fighter !== this.world.player) add('slip');
+    });
+    b.on('ult', () => add('ult'));
+    b.on('playerFell', ({ side }) => {
+      if (side === 'in') add('self');
+    });
+  }
+
+  private showFeats(just?: FeatId): void {
+    this.setPhase('shop');
+    this.screens.feats(
+      this.save,
+      featList(this.save),
+      (id) => {
+        if (!takeFeat(this.save, id)) return;
+        this.store();
+        this.audio.init();
+        this.sfx.upgrade();
+        this.showFeats(id);
+      },
+      () => this.showMenu(),
+      just,
     );
   }
 
@@ -166,6 +241,7 @@ export class Game {
     const loot = claimDaily(this.save, dayNumber(Date.now()), mul);
     if (!loot) return this.showMenu();
     this.store();
+    this.checkFeats(false);
     this.audio.init();
     this.sfx.chestOpen();
     this.screens.loot(loot, this.lootPic(loot), {
@@ -229,6 +305,7 @@ export class Game {
     if (!loot) return;
     // Saved before the show: closing the game now loses nothing.
     this.store();
+    this.checkFeats(false);
     this.audio.init();
     this.sfx.chestShake();
     const { skin } = loot;
@@ -443,6 +520,7 @@ export class Game {
     this.input.setSkills(stageHas(stage, 'dash'), stageHas(stage, 'plane'));
     this.renderer.setArena(arenaFor(this.save.level));
     this.bindEvents();
+    this.bindFeats();
     this.quality.restart();
     this.acc = 0;
   }
@@ -930,6 +1008,7 @@ export class Game {
       this.save.stars[n] = Math.max(this.save.stars[n] ?? 0, stars);
     }
     this.store();
+    this.checkFeats();
     if (won) this.sfx.win();
     else this.sfx.lose();
     const hero = {
