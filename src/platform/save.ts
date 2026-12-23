@@ -1,8 +1,10 @@
+import { BALANCE } from '../config/balance';
+import { SLOTS, isSkin, slotOf, type Outfit, type SkinId } from '../config/skins';
 import { STAT_IDS, defaultStatLevels, type StatId, type StatLevels } from '../progression/stats';
 
 /** Versioned save; the platform keeps it (see PlatformSDK). Never break old saves: add migrations. */
 export interface SaveData {
-  saveVersion: 3;
+  saveVersion: 4;
   coins: number;
   /** Level the player plays next. */
   level: number;
@@ -20,10 +22,15 @@ export interface SaveData {
   heroUpAt: number;
   /** The player turned the sound off. Added in v3. */
   muted: boolean;
+  /** Golden plungers (hard currency), skins found, what is on, and when the last free chest was opened. Added in v4. */
+  plungers: number;
+  skins: SkinId[];
+  outfit: Outfit;
+  chestAt: number;
 }
 
 export function newSave(): SaveData {
-  return { saveVersion: 3, coins: 0, level: 1, maxLevel: 1, stats: defaultStatLevels(), stars: {}, heroLevel: 1, xp: 0, adUps: {}, heroUpAt: 0, muted: false };
+  return { saveVersion: 4, coins: 0, level: 1, maxLevel: 1, stats: defaultStatLevels(), stars: {}, heroLevel: 1, xp: 0, adUps: {}, heroUpAt: 0, muted: false, plungers: 0, skins: [], outfit: {}, chestAt: 0 };
 }
 
 export function migrate(raw: unknown): SaveData {
@@ -47,7 +54,15 @@ export function migrate(raw: unknown): SaveData {
     const used = num(r.adUps?.[id], 0);
     if (used > 0) adUps[id] = used;
   }
-  return { saveVersion: 3, coins: num(r.coins, 0), level, maxLevel, stats, stars, heroLevel, xp: num(r.xp, 0), adUps, heroUpAt: num(r.heroUpAt, 0), muted: r.muted === true };
+  // v3 -> v4: bosses beaten before there were plungers pay now.
+  const plungers = r.plungers === undefined ? Math.floor((maxLevel - 1) / 5) * BALANCE.chests.perBoss : num(r.plungers, 0);
+  const skins = Array.isArray(r.skins) ? [...new Set(r.skins.filter(isSkin))] : [];
+  const outfit: Record<string, SkinId> = {};
+  for (const slot of SLOTS) {
+    const id = r.outfit?.[slot];
+    if (id && skins.includes(id) && slotOf(id) === slot) outfit[slot] = id;
+  }
+  return { saveVersion: 4, coins: num(r.coins, 0), level, maxLevel, stats, stars, heroLevel, xp: num(r.xp, 0), adUps, heroUpAt: num(r.heroUpAt, 0), muted: r.muted === true, plungers, skins, outfit: outfit as Outfit, chestAt: num(r.chestAt, 0) };
 }
 
 /** From what the platform stored: JSON text, or an object if its SDK has parsed it. */

@@ -17,9 +17,12 @@ import { getLevel, levelReward, newcomer } from '../levels/levels';
 import type { PlatformSDK } from '../platform/PlatformSDK';
 import type { SaveData } from '../platform/save';
 import { addXp, levelXp, skillsOpenedAt, stageForLevel, stageHas, xpToNext } from '../entities/player/stages';
+import { slotOf, type Outfit, type SkinId, type TrailId } from '../config/skins';
+import { canOpenGolden, chestWait, openChest, plungersFor, toggleSkin, type ChestKind } from '../progression/chests';
 import { computePlayerStats, isMaxed, statCost, type StatId } from '../progression/stats';
 import { GameRenderer } from '../render/Renderer';
 import { Hud } from '../ui/Hud';
+import { trailPic } from '../ui/trailPic';
 import { Screens, type SoundToggle } from '../ui/Screens';
 import { EventBus } from './EventBus';
 import type { GameEvents } from './events';
@@ -27,6 +30,8 @@ import { Input } from './Input';
 import { NO_INPUT, World, type SimInput } from './World';
 
 const STEP = 1 / 60;
+/** Background of the panels (style.css), for pictures of the hero on them. */
+const PANEL = 0xfff7e6;
 type Phase = 'menu' | 'playing' | 'paused' | 'over' | 'offer' | 'shop';
 
 export class Game {
@@ -44,6 +49,8 @@ export class Game {
   private readonly ads: AdService;
   private adOpen = false;
   private revives = 0;
+  /** When the last "open the chest now" ad was watched. */
+  private chestAdAt = 0;
   private phase: Phase = 'menu';
   private acc = 0;
   private last = performance.now();
@@ -69,6 +76,7 @@ export class Game {
       onEnd: () => this.setAdOpen(false),
     });
 
+    this.renderer.setOutfit(save.outfit);
     this.mute.set('user', save.muted);
     platform.onAudio((on) => this.mute.set('platform', !on));
     platform.onPause((on) => {
@@ -110,11 +118,73 @@ export class Game {
     this.setPhase('menu');
     this.screens.menu(
       this.save,
+      this.heroPic(PANEL),
       () => this.start(),
       () => this.showShop(() => this.showMenu()),
+      { ready: chestWait(this.save, Date.now()) === 0 || canOpenGolden(this.save), onOpen: () => this.showWardrobe() },
       this.canHeroUp() ? { onAd: () => void this.heroUp() } : null,
       this.soundToggle(),
     );
+  }
+
+  // ---------- chests and skins ----------
+
+  /** The hero as they look now, for the menus. */
+  private heroPic(back: number, outfit: Outfit = this.save.outfit): string {
+    return this.renderer.portraits.take(stageForLevel(this.save.heroLevel).model, outfit, back);
+  }
+
+  private showWardrobe(): void {
+    this.setPhase('shop');
+    const wait = () => chestWait(this.save, Date.now());
+    this.screens.wardrobe({
+      save: this.save,
+      wait,
+      canAd: () => this.ads.available && Date.now() - this.chestAdAt >= this.ads.config.chestCooldown * 1000,
+      hero: () => this.heroPic(PANEL),
+      // Trails are not on the hero: shown by their icons. Everything else on a plain piece of paper.
+      thumb: (id) => (slotOf(id) === 'trail' ? trailPic(id as TrailId) : this.renderer.portraits.take('piece', { [slotOf(id)]: id }, 0xffffff, true)),
+      onOpen: (kind) => {
+        if (kind === 'golden' || wait() === 0) this.openChest(kind);
+      },
+      onAd: async () => {
+        if (!(await this.watchAd('chest'))) return;
+        this.chestAdAt = Date.now();
+        this.openChest('plain');
+      },
+      onWear: (id) => {
+        this.wear(id);
+        this.showWardrobe();
+      },
+      onBack: () => this.showMenu(),
+    });
+  }
+
+  private wear(id: SkinId): void {
+    if (!toggleSkin(this.save, id)) return;
+    this.renderer.setOutfit(this.save.outfit);
+    this.store();
+    this.audio.init();
+    this.sfx.pop();
+  }
+
+  private openChest(kind: ChestKind): void {
+    const loot = openChest(this.save, kind, Date.now());
+    if (!loot) return;
+    // Saved before the show: closing the game now loses nothing.
+    this.store();
+    this.audio.init();
+    this.sfx.chestShake();
+    const { skin } = loot;
+    const pic = !skin ? '' : slotOf(skin) === 'trail' ? trailPic(skin as TrailId) : this.heroPic(PANEL, { ...this.save.outfit, [slotOf(skin)]: skin });
+    this.screens.chest(loot, pic, {
+      onTap: () => this.sfx.chestOpen(),
+      onWear: () => {
+        if (skin) this.wear(skin);
+        this.showWardrobe();
+      },
+      onOk: () => this.showWardrobe(),
+    });
   }
 
   private store(): void {
@@ -165,7 +235,7 @@ export class Game {
     this.audio.init();
     if (stage > before) {
       this.sfx.fanfare();
-      this.screens.evolution(stage, skillsOpenedAt(stage), () => this.showMenu());
+      this.screens.evolution(stage, this.heroPic(PANEL), skillsOpenedAt(stage), () => this.showMenu());
     } else {
       this.sfx.upgrade();
       this.showMenu();
@@ -797,6 +867,8 @@ export class Game {
     const before = { level: this.save.heroLevel, stage: stageForLevel(this.save.heroLevel).n };
     this.gainXp(xpGained);
     const stageNow = stageForLevel(this.save.heroLevel).n;
+    const plungers = won ? plungersFor(n, stars, this.save.stars[n] ?? 0) : 0;
+    this.save.plungers += plungers;
     if (won) {
       this.save.level = n + 1;
       this.save.maxLevel = Math.max(this.save.maxLevel, n + 1);
@@ -818,7 +890,7 @@ export class Game {
     const drawResults = () => {
       const canMultiply = this.ads.available && bonus === 0 && earned > 0;
       this.screens.results(
-        { won, world: w, levelNumber: n, stars, levelReward: reward, totalCoins: this.save.coins, hero, bonus, still: bonus > 0, ad: canMultiply ? { mul, onAd: () => void multiply() } : null },
+        { won, world: w, levelNumber: n, stars, levelReward: reward, totalCoins: this.save.coins, hero, plungers, bonus, still: bonus > 0, ad: canMultiply ? { mul, onAd: () => void multiply() } : null },
         () => void this.nextLevel(),
         () => this.showShop(() => this.showMenu()),
       );
@@ -839,7 +911,7 @@ export class Game {
     setTimeout(() => {
       if (stageNow > before.stage) {
         this.sfx.fanfare();
-        this.screens.evolution(stageNow, skillsOpenedAt(stageNow), showResults);
+        this.screens.evolution(stageNow, this.heroPic(PANEL), skillsOpenedAt(stageNow), showResults);
       } else showResults();
     }, 700);
   }

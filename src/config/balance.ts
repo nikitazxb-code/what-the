@@ -145,6 +145,16 @@ export const BALANCE = {
   levelScale: { power: 1.06, softness: 1.05, speedPerLevel: 0.015, speedMax: 1.25 },
   /** Coins for finishing a level: base + perLevel * level. */
   levelReward: { base: 15, perLevel: 5 },
+  /**
+   * Chests. Plain: free every `every` seconds, coins = level reward x range. Golden: costs plungers, always a new skin,
+   * or coins once everything is collected. Plungers come from bosses and from the first three stars on a level.
+   */
+  chests: {
+    plain: { every: 3 * 3600, coins: [1, 2.5] as [number, number], plungerChance: 0.35, skinChance: 0.12 },
+    golden: { cost: 10, coinsInstead: [8, 12] as [number, number] },
+    perBoss: 5,
+    perThreeStars: 1,
+  },
   /** Hero XP: per knockout, extra per flush, for a win (base + per level number). XP to next = nextBase + nextPerLevel * level. */
   xp: { knockout: 5, flush: 3, winBase: 20, winPerLevel: 3, nextBase: 65, nextPerLevel: 40, maxLevel: 60 },
   /** Hero size by stage (ТЗ 3.1 size s): scale = scaleBase + scalePerSize * s, mass multiplier likewise. */

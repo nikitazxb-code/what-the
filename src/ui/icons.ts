@@ -45,6 +45,8 @@ const ICONS = {
   star: shape('M12 1.8l3.1 6.5 7.100.9-5.2 4.9 1.3 7.1L12 17.7l-6.3 3.5L7 14.1 1.8 9.2l7.1-.9z', 'var(--star, #ffd23f)'),
   tv: line('M8 2l4 4 4-4') + '<rect x="2" y="6" width="20" height="14.5" rx="3.5" fill="#4fb3ff"/>' + shape('M9.8 9.5l6 3.7-6 3.7z', '#fff'),
   play: shape('M6 3.5l14 8.5L6 20.5z', '#fff'),
+  chest: shape('M3 11C3 6 5 4 8 4h8c3 0 5 2 5 7z', '#ff9f1c') + '<rect x="2.5" y="11" width="19" height="9.5" rx="1.5" fill="#c96a1c"/>' + '<rect x="9.5" y="9" width="5" height="6" rx="1.5" fill="#ffe14d"/>' + dot(12, 11.8, 1.1),
+  plunger: line('M12 2v11', O, 6) + line('M12 2.6v11', '#ffd23f', 2.8) + shape('M8 13h8c1 0 1.5.6 1.8 1.6L19.5 20a1.5 1.5 0 0 1-1.5 2H6a1.5 1.5 0 0 1-1.5-2l1.7-5.4C6.5 13.6 7 13 8 13z', '#ffc21a') + line('M8.5 16.5l-1 3', '#fff', 1.6),
   retry: line('M19.5 12a7.5 7.5 0 1 1-2.5-5.6', O, 5.5) + line('M19.5 12a7.5 7.5 0 1 1-2.5-5.6', '#fff', 2.6) + shape('M20.5 2v7h-7z', '#fff'),
 } as const;
 

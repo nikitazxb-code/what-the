@@ -119,6 +119,8 @@ export class Sfx {
   ghost = () => this.play('ghost', { vary: 0.08 });
   fuse = () => this.play('fuse', { vary: 0.04 });
   kiss = () => this.play('kiss', { vary: 0.1 });
+  chestShake = () => this.play('chestShake', { vary: 0.05 });
+  chestOpen = () => this.play('chestOpen');
   splat = () => this.play('splat', { vary: 0.08 });
 }
 

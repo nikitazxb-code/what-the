@@ -74,7 +74,7 @@ describe('save migrations', () => {
   it('migrates a v1 save: hero level starts at the highest level reached', () => {
     const v1 = { saveVersion: 1, coins: 50, level: 7, maxLevel: 8, stats: {}, stars: { 1: 3 } };
     const s = migrate(v1);
-    expect(s.saveVersion).toBe(3);
+    expect(s.saveVersion).toBe(4);
     expect(s.heroLevel).toBe(8);
     expect(s.xp).toBe(0);
     expect(s.coins).toBe(50);
@@ -82,7 +82,7 @@ describe('save migrations', () => {
   it('migrates a v2 save: progress stays, ad limits start clean', () => {
     const { adUps: _a, heroUpAt: _h, ...rest } = newSave();
     const s = migrate({ ...rest, saveVersion: 2, coins: 9, heroLevel: 4, level: 6, maxLevel: 6 });
-    expect(s).toMatchObject({ saveVersion: 3, coins: 9, heroLevel: 4, level: 6, adUps: {}, heroUpAt: 0 });
+    expect(s).toMatchObject({ saveVersion: 4, coins: 9, heroLevel: 4, level: 6, adUps: {}, heroUpAt: 0 });
   });
   it('keeps hero progress', () => {
     const s = { ...newSave(), heroLevel: 4, xp: 33 };

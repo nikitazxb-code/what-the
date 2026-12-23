@@ -15,7 +15,10 @@ import { ELITE } from '../config/elites';
 import { isFaded } from '../entities/enemies/elites';
 import { wrapAngle } from '../combat/combat';
 import { t } from '../i18n';
+import type { Outfit } from '../config/skins';
 import { Particles } from '../fx/Particles';
+import { Trail } from '../fx/Trail';
+import { Portraits } from './portrait';
 import {
   buildBanana,
   buildCrumb,
@@ -123,6 +126,9 @@ export class GameRenderer {
   readonly scene = new THREE.Scene();
   readonly camera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0.1, 300);
   readonly particles: Particles;
+  readonly portraits: Portraits;
+  private readonly trail: Trail;
+  private outfit: Outfit = {};
   toilet!: ToiletView;
   private arena!: ArenaDef;
   private readonly gl: THREE.WebGLRenderer;
@@ -229,6 +235,8 @@ export class GameRenderer {
 
     this.setArena(ARENAS[0]);
     this.particles = new Particles(this.scene);
+    this.trail = new Trail(this.scene);
+    this.portraits = new Portraits(this.gl);
     this.brush = buildBrush();
     this.brush.root.visible = false;
     this.scene.add(this.brush.root);
@@ -252,6 +260,17 @@ export class GameRenderer {
     this.arena = def;
     this.toilet = buildToilet(this.scene, t('lid.sign'), def);
     this.sky.set(def.sky);
+  }
+
+  /** What the hero wears. */
+  setOutfit(o: Outfit): void {
+    this.outfit = { ...o };
+    this.trail.setKind(o.trail ?? null);
+    for (const [id, v] of this.views) {
+      if (v.kind !== 'player') continue;
+      this.dropView(v);
+      this.views.delete(id);
+    }
   }
 
   /** Colour of the drops when something falls into the bowl. */
@@ -504,6 +523,9 @@ export class GameRenderer {
     this.toilet.update(dt, this.time, this.camAz);
     this.drift(dt);
     this.particles.update(dt);
+    const p = world.player;
+    const pace = p.state === 'active' ? Math.min(1, Math.hypot(p.mx + p.vx, p.mz + p.vz) / BALANCE.player.speed) : 0;
+    this.trail.update(dt, this.camera, p.x, p.y, p.z, pace);
   }
 
   private syncLaser(world: World): void {
@@ -834,7 +856,7 @@ export class GameRenderer {
       f.kind === 'boss'
         ? [`boss-${look}${twin}`, () => buildShkibidon(look, twin)]
         : f.kind === 'player'
-          ? [`player-${paper}`, () => buildPaperHero(paper)]
+          ? [`player-${paper}-${this.outfit.hat}-${this.outfit.face}-${this.outfit.print}`, () => buildPaperHero(paper, this.outfit)]
           : f.elite
             ? this.eliteModel(f.kind, f.elite)
             : [f.kind, BUILDERS[f.kind]];

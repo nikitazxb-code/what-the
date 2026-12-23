@@ -1,5 +1,8 @@
 import { STAT_IDS, isMaxed, statCost, statValueText, type StatId } from '../progression/stats';
 import type { SaveData } from '../platform/save';
+import { BALANCE } from '../config/balance';
+import { SKINS, SLOTS, type SkinId } from '../config/skins';
+import { canOpenGolden, type ChestKind, type Loot } from '../progression/chests';
 import type { World } from '../core/World';
 import { levelType } from '../levels/levelTypes';
 import { t } from '../i18n';
@@ -26,6 +29,21 @@ export interface SoundToggle {
   toggle: () => void;
 }
 
+export interface WardrobeInfo {
+  save: SaveData;
+  /** Seconds until the free chest (0 = ready). */
+  wait: () => number;
+  /** An ad opens it at once; asked again every second. */
+  canAd: () => boolean;
+  /** The hero as dressed now, and a sample of every skin. */
+  hero: () => string;
+  thumb: (id: SkinId) => string;
+  onOpen: (kind: ChestKind) => void;
+  onAd: () => void;
+  onWear: (id: SkinId) => void;
+  onBack: () => void;
+}
+
 export interface ResultInfo {
   won: boolean;
   world: World;
@@ -33,6 +51,8 @@ export interface ResultInfo {
   stars: number;
   levelReward: number;
   totalCoins: number;
+  /** Golden plungers earned. */
+  plungers: number;
   /** Extra coins already paid for a watched ad. */
   bonus: number;
   /** "Coins xN" for an ad. */
@@ -53,6 +73,9 @@ function heroBar(level: number, xp: number, next: number, gained = 0): string {
 
 /** Full-screen overlays: menu, pause, results, upgrades. */
 export class Screens {
+  /** Samples of the skins, drawn once. */
+  private readonly thumbs = new Map<SkinId, string>();
+
   constructor(private readonly root: HTMLElement) {}
 
   /** While an ad is on, menu buttons must not react (keyboard included). */
@@ -74,20 +97,24 @@ export class Screens {
     this.root.classList.remove('open');
   }
 
-  menu(save: SaveData, onPlay: () => void, onShop: () => void, heroUp: AdOffer | null, sound: SoundToggle): void {
+  /** chests.ready: something can be opened right now. */
+  menu(save: SaveData, pic: string, onPlay: () => void, onShop: () => void, chests: { ready: boolean; onOpen: () => void }, heroUp: AdOffer | null, sound: SoundToggle): void {
     const coarse = window.matchMedia('(pointer: coarse)').matches;
     this.show(
       `<div class="panel menu">
         <div class="logo">${t('title')}</div>
-        <div class="logo-scrap"></div>
+        <img class="hero-pic" src="${pic}" alt="">
         <div class="menu-row"><span class="chip">${levelIcon(save.level)}${t('menu.level', { n: save.level })}</span>${coinChip(save.coins)}</div>
         ${heroBar(save.heroLevel, save.xp, xpToNext(save.heroLevel))}
         ${heroUp ? `<button class="ad-btn" data-act="heroUp">${adLabel(t('ad.heroUp'))}</button>` : ''}
         <button class="big-btn" data-act="play">${t('play')}</button>
-        <button class="mid-btn" data-act="shop">${t('shop')}</button>
+        <div class="btn-row menu-btns">
+          <button class="mid-btn" data-act="shop">${icon('arm')} ${t('shop')}</button>
+          <button class="mid-btn chests${chests.ready ? ' ready' : ''}" data-act="chests">${icon('chest')} ${t('menu.chests')}</button>
+        </div>
         ${coarse ? '' : `<div class="hint">${rich(t('controls.pc'))}</div>`}
       </div>`,
-      { play: onPlay, shop: onShop, heroUp: () => heroUp?.onAd() },
+      { play: onPlay, shop: onShop, chests: chests.onOpen, heroUp: () => heroUp?.onAd() },
     );
     this.addSoundButton(sound);
   }
@@ -122,7 +149,7 @@ export class Screens {
         <div class="title">${t(r.won ? 'win.title' : 'lose.title')}</div>
         ${r.won ? `<div class="stars">${stars}</div>` : ''}
         <div class="tiles">${tile(icon('fist'), w.knockouts)}${tile(icon('flush'), w.flushes)}${tile(icon('fire'), `x${w.bestCombo}`)}</div>
-        <div class="gain-coins">+${w.coins + r.levelReward + r.bonus} <span class="coin-icon"></span></div>
+        <div class="gain-coins">+${w.coins + r.levelReward + r.bonus} <span class="coin-icon"></span>${r.plungers ? `<span class="gain-plungers">+${r.plungers} ${icon('plunger')}</span>` : ''}</div>
         ${r.ad ? `<button class="ad-btn" data-act="ad">${adLabel(`${t('ad.coins', { n: r.ad.mul ?? 2 })} <span class="coin-icon small"></span>`)}</button>` : ''}
         ${r.hero.level > r.hero.levelBefore ? `<div class="hero-up">${rich(t('hero.levelUp', { n: r.hero.level }))}</div>` : ''}
         ${heroBar(r.hero.level, r.hero.xp, r.hero.xpNext, r.hero.xpGained)}
@@ -136,7 +163,7 @@ export class Screens {
   }
 
   /** "You evolved into…" card shown before the results when the hero reaches a new stage. */
-  evolution(stage: number, opened: StageSkill[], onOk: () => void): void {
+  evolution(stage: number, pic: string, opened: StageSkill[], onOk: () => void): void {
     const list = opened.length
       ? `<div class="evo-unlocks">${opened.map((k) => `<div class="evo-skill">${rich(t(`skill.${k}`))}</div>`).join('')}</div>`
       : '';
@@ -144,7 +171,7 @@ export class Screens {
       `<div class="panel evo">
         <div class="evo-title">${t('evo.title')}</div>
         <div class="evo-name">${t(`stage.${stage}`)}!</div>
-        <div class="logo-scrap evo-pic"></div>
+        <img class="hero-pic evo-pic" src="${pic}" alt="">
         ${list}
         <button class="big-btn" data-act="ok">${t('evo.ok')}</button>
       </div>`,
@@ -211,6 +238,119 @@ export class Screens {
     });
   }
 
+  /** Chests on top, everything the hero can wear below. */
+  wardrobe(w: WardrobeInfo): void {
+    const s = w.save;
+    const G = BALANCE.chests.golden;
+    const cell = (id: SkinId) => {
+      const have = s.skins.includes(id);
+      const on = (Object.values(s.outfit) as SkinId[]).includes(id);
+      return `<button class="skin${have ? '' : ' locked'}${on ? ' on' : ''}" data-skin="${id}" aria-label="${t(`skin.${id}`)}"><img ${this.thumbs.has(id) ? `src="${this.thumbs.get(id)}"` : `data-thumb="${id}"`} alt="">${have ? '' : '<b>?</b>'}</button>`;
+    };
+    const scroll = this.root.querySelector('.skins')?.scrollTop;
+    this.show(
+      `<div class="panel shop wardrobe${scroll === undefined ? '' : ' no-anim'}">
+        <div class="shop-head"><div class="title">${t('chest.title')}</div><span class="chips">${coinChip(s.coins)}${plungerChip(s.plungers)}</span></div>
+        <div class="chest-row">
+          <img class="hero-pic" src="${w.hero()}" alt="">
+          <div class="chest-card" data-chest="plain"></div>
+          <div class="chest-card golden">${chestPic('golden')}
+            <button class="buy-btn" data-act="golden" ${canOpenGolden(s) ? '' : 'disabled'}>${icon('plunger')} ${Math.min(s.plungers, G.cost)}/${G.cost}</button>
+          </div>
+        </div>
+        <div class="skins">${SLOTS.flatMap((slot) => (SKINS[slot] as readonly SkinId[]).map(cell)).join('')}</div>
+        <div class="btn-row"><button class="mid-btn" data-act="back">${t('back')}</button></div>
+      </div>`,
+      { golden: () => w.onOpen('golden'), back: w.onBack },
+    );
+    if (scroll) this.root.querySelector('.skins')!.scrollTop = scroll;
+    this.root.querySelectorAll<HTMLButtonElement>('[data-skin]').forEach((b) => {
+      const id = b.dataset.skin as SkinId;
+      b.addEventListener('click', () => {
+        if (s.skins.includes(id)) w.onWear(id);
+        else this.toast(t('chest.lock'));
+      });
+    });
+    this.drawThumbs(w);
+    this.runPlainChest(this.root.querySelector<HTMLElement>('[data-chest]')!, w);
+  }
+
+  /** One picture per frame: all at once would freeze a slow phone. */
+  private drawThumbs(w: WardrobeInfo): void {
+    const img = this.root.querySelector<HTMLImageElement>('[data-thumb]');
+    if (!img) return;
+    requestAnimationFrame(() => {
+      if (!img.isConnected) return;
+      const id = img.dataset.thumb as SkinId;
+      this.thumbs.set(id, w.thumb(id));
+      img.src = this.thumbs.get(id)!;
+      delete img.dataset.thumb;
+      this.drawThumbs(w);
+    });
+  }
+
+  /** The free chest: a button when it is ready, else a clock and (maybe) an ad. Redrawn as the clock ticks. */
+  private runPlainChest(card: HTMLElement, w: WardrobeInfo): void {
+    let shown = '';
+    const draw = () => {
+      const left = w.wait();
+      const state = left <= 0 ? 'ready' : w.canAd() ? 'ad' : 'wait';
+      if (state !== shown) {
+        shown = state;
+        const clock = `<div class="chest-clock">${icon('timer')} <span></span></div>`;
+        card.innerHTML =
+          chestPic('plain') +
+          (state === 'ready'
+            ? `<button class="buy-btn free" data-free>${t('chest.open')}</button>`
+            : clock + (state === 'ad' ? `<button class="ad-btn small" data-ad>${adLabel(t('chest.now'))}</button>` : ''));
+        card.classList.toggle('ready', state === 'ready');
+        card.querySelector('[data-free]')?.addEventListener('click', () => w.onOpen('plain'));
+        card.querySelector('[data-ad]')?.addEventListener('click', () => w.onAd());
+      }
+      const time = card.querySelector('.chest-clock span');
+      if (time) time.textContent = clockText(left);
+    };
+    draw();
+    const timer = window.setInterval(() => (card.isConnected ? draw() : window.clearInterval(timer)), 1000);
+  }
+
+  /** The chest on a black screen: tap it, see what was inside. pic: the hero in the new thing. */
+  chest(loot: Loot, pic: string, hooks: { onTap: () => void; onWear: () => void; onOk: () => void }): void {
+    this.show(
+      `<div class="chest-stage">
+        <button class="chest-tap" data-act="tap" aria-label="${t('chest.open')}">${chestPic(loot.kind)}</button>
+        <div class="chest-hint">${t('chest.tap')}</div>
+      </div>`,
+      {
+        tap: () => {
+          const box = this.root.querySelector('.chest-tap');
+          if (!box || box.classList.contains('opening')) return;
+          box.classList.add('opening');
+          hooks.onTap();
+          window.setTimeout(() => {
+            if (box.isConnected) this.loot(loot, pic, hooks);
+          }, 650);
+        },
+      },
+    );
+  }
+
+  private loot(loot: Loot, pic: string, hooks: { onWear: () => void; onOk: () => void }): void {
+    const bits = Array.from({ length: 26 }, (_, i) => `<i style="--a:${(i * 137) % 360}deg;--r:${32 + ((i * 53) % 30)}vmin;--c:${['#ff5fd2', '#5fe0ff', '#ffe14d', '#7dff9b', '#ff8a1f'][i % 5]}"></i>`).join('');
+    const gains = [loot.coins ? `<div class="gain-coins">+${loot.coins} <span class="coin-icon"></span></div>` : '', loot.plungers ? `<div class="gain-coins">+${loot.plungers} ${icon('plunger')}</div>` : ''].join('');
+    this.show(
+      `<div class="confetti">${bits}</div>
+      <div class="panel evo loot">
+        ${loot.skin ? `<div class="evo-title">${t('chest.new')}</div><div class="evo-name">${t(`skin.${loot.skin}`)}</div><img class="hero-pic" src="${pic}" alt="">` : ''}
+        ${gains}
+        <div class="btn-row">
+          ${loot.skin ? `<button class="mid-btn" data-act="ok">${t('chest.ok')}</button><button class="big-btn" data-act="wear">${t('chest.wear')}</button>` : `<button class="big-btn" data-act="ok">${t('chest.ok')}</button>`}
+        </div>
+      </div>`,
+      { ok: hooks.onOk, wear: hooks.onWear },
+    );
+  }
+
   private addSoundButton(sound: SoundToggle): void {
     const b = document.createElement('button');
     b.className = 'sound-btn';
@@ -245,6 +385,25 @@ function levelIcon(n: number): string {
 /** What an ad button gives, and in words that it plays an ad (a rule of the game sites). */
 function adLabel(reward: string): string {
   return `${icon('tv')}<span>${rich(reward)}<small>${t('ad.tag')}</small></span>`;
+}
+
+function plungerChip(n: number): string {
+  return `<span class="coin-chip plungers">${icon('plunger')} ${n}</span>`;
+}
+
+function clockText(seconds: number): string {
+  const two = (n: number) => String(n).padStart(2, '0');
+  return `${Math.floor(seconds / 3600)}:${two(Math.floor(seconds / 60) % 60)}:${two(seconds % 60)}`;
+}
+
+/** A chest with a toilet lid. */
+function chestPic(kind: ChestKind): string {
+  const [box, dark, lid, trim] = kind === 'golden' ? ['#ffc21a', '#e08a00', '#ffe58a', '#ff5b6e'] : ['#c98a52', '#96602f', '#ffffff', '#4fb3ff'];
+  return `<svg class="chest-pic" viewBox="0 0 120 110" aria-hidden="true" stroke="#1d1424" stroke-width="5" stroke-linejoin="round" stroke-linecap="round">
+    <g class="chest-lid"><path d="M12 52C12 22 30 8 60 8s48 14 48 44z" fill="${lid}"/><path d="M30 42c2-12 10-20 24-21" fill="none" stroke="${box}" stroke-width="6"/></g>
+    <rect x="10" y="50" width="100" height="52" rx="9" fill="${box}"/><path d="M12 84h96" stroke="${dark}" stroke-width="6"/><path d="M30 52v48M90 52v48" stroke="${dark}" stroke-width="6"/>
+    <rect x="46" y="42" width="28" height="30" rx="8" fill="${trim}"/><circle cx="60" cy="55" r="4" fill="#1d1424" stroke="none"/><path d="M60 57v7" stroke-width="4"/>
+  </svg>`;
 }
 
 function coinChip(n: number): string {

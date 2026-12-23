@@ -2,6 +2,8 @@ import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import type { BossLook } from '../config/bosses';
 import type { StageDef } from '../entities/player/stages';
+import type { Outfit } from '../config/skins';
+import { PRINT_PAPER, addPrint, buildFace, buildHat, type Head } from './skins';
 import { outlined, outlinedScaled, toon } from './materials';
 import { buildDuck } from './toilet';
 
@@ -262,13 +264,18 @@ function tubeCrown(r: number): THREE.Group {
  * The hero at an evolution stage (ТЗ 3.1): from a torn scrap to the Roll Emperor.
  * Big eyes, tiny legs, white gloves.
  */
-export function buildPaperHero(model: PaperModel = 'piece'): CharParts {
+export function buildPaperHero(model: PaperModel = 'piece', outfit: Outfit = {}): CharParts {
   const group = new THREE.Group();
   const body = new THREE.Group();
   const legH = 0.2;
-  const paperMat = toon(0xfbf8ef);
+  const paperMat = toon(outfit.print ? PRINT_PAPER[outfit.print] : 0xfbf8ef);
   let w: number;
   let h: number;
+  /** Where hats and glasses go; the twins have two heads. */
+  const heads: Head[] = [];
+  const head = (parent: THREE.Object3D, y: number, size: number, top: number, hat: number, round = 0, z = PAPER_FRONT): void => {
+    heads.push({ parent, y, size, top, hat, front: (x) => (round ? Math.sqrt(round * round - x * x) : z) });
+  };
   switch (model) {
     case 'scrap': {
       // A small corner torn off on two sides.
@@ -278,6 +285,7 @@ export function buildPaperHero(model: PaperModel = 'piece'): CharParts {
       s.rotation.z = 0.06;
       body.add(s);
       paperFace(body, 0, 0.9);
+      head(body, 0, 0.9, h / 2 - 0.04, 0.17);
       break;
     }
     case 'piece':
@@ -285,6 +293,7 @@ export function buildPaperHero(model: PaperModel = 'piece'): CharParts {
       h = 0.66;
       body.add(paperSheet(paperMat, w, h, true, false));
       paperFace(body, 0);
+      head(body, 0, 1, h / 2 - 0.03, 0.2);
       break;
     case 'sheet':
       // A whole neat sheet: perforation top and bottom.
@@ -292,6 +301,7 @@ export function buildPaperHero(model: PaperModel = 'piece'): CharParts {
       h = 0.8;
       body.add(paperSheet(paperMat, w, h, false, false));
       paperFace(body, 0.04, 1.05);
+      head(body, 0.04, 1.05, h / 2, 0.22);
       break;
     case 'twoSheets': {
       // Two sheets side by side, still attached, each with its own face, bent into a slight V.
@@ -302,6 +312,7 @@ export function buildPaperHero(model: PaperModel = 'piece'): CharParts {
         const half = new THREE.Group();
         half.add(paperSheet(paperMat, sw, h, side < 0, side > 0, side > 0 ? 1 : 0));
         paperFace(half, 0.02, 0.85);
+        head(half, 0.02, 0.85, h / 2 - 0.02, 0.17);
         half.position.x = side * sw * 0.5;
         half.rotation.y = -side * 0.18;
         half.position.z = 0.02;
@@ -321,6 +332,7 @@ export function buildPaperHero(model: PaperModel = 'piece'): CharParts {
         body.add(s);
       }
       paperFace(body, sh, 1);
+      head(body, sh, 1, h / 2 - 0.02, 0.21);
       break;
     }
     case 'ribbon': {
@@ -328,6 +340,7 @@ export function buildPaperHero(model: PaperModel = 'piece'): CharParts {
       h = 1.34;
       body.add(wavyStrip(paperMat, w, h, PAPER_DEPTH));
       paperFace(body, h / 2 - 0.27, 1);
+      head(body, h / 2 - 0.27, 1, h / 2, 0.19);
       break;
     }
     case 'premiumRibbon': {
@@ -342,6 +355,8 @@ export function buildPaperHero(model: PaperModel = 'piece'): CharParts {
       face.position.z = ply * 1.5 - PAPER_DEPTH / 2;
       paperFace(face, h / 2 - 0.29, 1.05);
       body.add(face);
+      head(face, h / 2 - 0.29, 1.05, h / 2, 0.2);
+      if (outfit.hat) break;
       const b = bow(0xff5fa2, 1.15);
       b.position.set(0.13, h / 2 + 0.05, 0.05);
       b.rotation.z = -0.25;
@@ -353,6 +368,7 @@ export function buildPaperHero(model: PaperModel = 'piece'): CharParts {
       h = 0.56;
       body.add(paperRoll(paperMat, w / 2, h));
       paperFace(body, 0, 1.15, w / 2);
+      head(body, 0, 1.15, h / 2, 0.27, w / 2);
       break;
     case 'roll':
       w = 0.78;
@@ -360,6 +376,7 @@ export function buildPaperHero(model: PaperModel = 'piece'): CharParts {
       body.add(paperRoll(paperMat, w / 2, h));
       body.add(rollBand(w / 2, 0.1, -h * 0.3, 0x7fd8ff));
       paperFace(body, 0.12, 1.25, w / 2);
+      head(body, 0.12, 1.25, h / 2, 0.3, w / 2);
       break;
     case 'megaRoll':
       // Family size: wide, two bands.
@@ -369,6 +386,7 @@ export function buildPaperHero(model: PaperModel = 'piece'): CharParts {
       body.add(rollBand(w / 2, 0.2, -h * 0.28, 0xff5b6e));
       body.add(rollBand(w / 2 + 0.004, 0.05, -h * 0.28, 0xffe14d));
       paperFace(body, 0.16, 1.45, w / 2);
+      head(body, 0.16, 1.45, h / 2, 0.36, w / 2);
       break;
     case 'emperor': {
       w = 0.96;
@@ -377,9 +395,12 @@ export function buildPaperHero(model: PaperModel = 'piece'): CharParts {
       body.add(paperRoll(paperMat, w / 2, h, false));
       body.add(rollBand(w / 2, 0.09, -h * 0.36, 0xffc21a));
       paperFace(body, 0.1, 1.4, w / 2);
-      const crown = tubeCrown(0.26);
-      crown.position.y = h / 2 + 0.09;
-      body.add(crown);
+      head(body, 0.1, 1.4, h / 2, 0.36, w / 2);
+      if (!outfit.hat) {
+        const crown = tubeCrown(0.26);
+        crown.position.y = h / 2 + 0.09;
+        body.add(crown);
+      }
       // The cape: hangs from the top rim and flares out behind.
       const cape = outlined(new THREE.CylinderGeometry(w / 2 + 0.03, w / 2 + 0.2, h * 0.92, 20, 1, true, Math.PI * 0.62, Math.PI * 0.76), toon(0xd6263f, { side: THREE.DoubleSide }), 0.016);
       cape.position.y = -0.02;
@@ -391,6 +412,12 @@ export function buildPaperHero(model: PaperModel = 'piece'): CharParts {
       body.add(fur);
       break;
     }
+  }
+
+  if (outfit.print) addPrint(outfit.print, body, paperMat, heads);
+  for (const at of heads) {
+    if (outfit.hat) at.parent.add(buildHat(outfit.hat, at));
+    if (outfit.face) at.parent.add(buildFace(outfit.face, at));
   }
 
   const bodyY = legH + h / 2;

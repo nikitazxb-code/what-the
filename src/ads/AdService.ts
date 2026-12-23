@@ -1,6 +1,6 @@
 import type { AdConfig } from '../config/adConfig';
 
-export type RewardedPlacement = 'levelReward' | 'revive' | 'statUp' | 'heroUp';
+export type RewardedPlacement = 'levelReward' | 'revive' | 'statUp' | 'heroUp' | 'chest';
 export type InterstitialPlacement = 'nextLevel' | 'toMenu';
 /** Only 'rewarded' pays out. */
 export type RewardedResult = 'rewarded' | 'skipped' | 'failed';

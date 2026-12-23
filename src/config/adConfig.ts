@@ -17,6 +17,8 @@ export interface AdConfig {
   upsPerStat: number;
   /** Seconds between "+1 hero level" ads. */
   heroUpCooldown: number;
+  /** Seconds between "open the chest now" ads. */
+  chestCooldown: number;
 }
 
 const BASE: AdConfig = {
@@ -26,6 +28,7 @@ const BASE: AdConfig = {
   revivesPerLevel: 1,
   upsPerStat: 1,
   heroUpCooldown: 600,
+  chestCooldown: 180,
 };
 
 export const AD_CONFIG: Record<AdPlatform, AdConfig> = {
