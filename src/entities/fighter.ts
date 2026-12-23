@@ -1,5 +1,6 @@
 import { BALANCE } from '../config/balance';
 import { BOSS } from '../config/bosses';
+import type { EliteKind } from '../config/elites';
 import { ENEMIES, GIANT } from '../config/enemies';
 import type { Side } from '../arena/ring';
 
@@ -37,6 +38,10 @@ export interface Fighter {
   kind: FighterKind;
   name: string;
   giant: boolean;
+  /** Elite modifier (config/elites.ts); torn foil becomes null. */
+  elite: EliteKind | null;
+  /** Was an elite before its foil tore or its copies left: still pays like one. */
+  elitePaid: boolean;
   /** Player's evolution stage (ТЗ 3.1); 0 for enemies. */
   stage: number;
   /** Visual scale (giants are bigger). */
@@ -112,15 +117,17 @@ export interface Fighter {
   invuln: number;
   slipT: number;
   wetSlow: number;
+  /** Held by an enemy in love: seconds left of being slowed. */
+  heldT: number;
   hitFlash: number;
   dashHits: Set<number>;
   lastHitBy: number | null;
   /** Dragged into the bowl by the ultimate: pays plain coins, doesn't charge the next one. */
   drained: boolean;
-  /** Hits left (speakers only). */
+  /** Hits left (speakers, foil). */
   hp: number;
   spawn: SpawnArc | null;
-  ai: { peelTimer: number; wanderDir: number; panicT: number; panicCd: number; panicDir: number; turnT: number; springCd: number; lunging: boolean; /** Special move under way: seconds left (vacuum sucking, microwave counting down). */ actT: number };
+  ai: { peelTimer: number; wanderDir: number; panicT: number; panicCd: number; panicDir: number; turnT: number; springCd: number; lunging: boolean; /** Special move under way: seconds left (vacuum sucking, microwave counting down). */ actT: number; /** Elite ghost: > 0 seconds left solid, < 0 see-through. */ ghostT: number; /** Elite bomb: seconds till it blows up, 0 = not lit. */ fuseT: number; hugging: boolean };
 }
 
 let nextId = 1;
@@ -133,6 +140,8 @@ export function createFighter(kind: FighterKind, name: string, giant = false): F
     kind,
     name,
     giant,
+    elite: null,
+    elitePaid: false,
     stage: 0,
     scale: g ? g.scale : 1,
     x: 0,
@@ -187,6 +196,7 @@ export function createFighter(kind: FighterKind, name: string, giant = false): F
     invuln: 0,
     slipT: 0,
     wetSlow: 0,
+    heldT: 0,
     hitFlash: 0,
     dashHits: new Set(),
     lastHitBy: null,
@@ -203,6 +213,9 @@ export function createFighter(kind: FighterKind, name: string, giant = false): F
       springCd: 0,
       lunging: false,
       actT: 0,
+      ghostT: 0,
+      fuseT: 0,
+      hugging: false,
     },
   };
 }

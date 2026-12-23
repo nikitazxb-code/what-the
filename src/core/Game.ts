@@ -1,4 +1,5 @@
 import { Quality } from './Quality';
+import { newElite } from '../config/elites';
 import { bossId } from '../config/bosses';
 import { createAds } from '../ads';
 import type { AdService, RewardedPlacement } from '../ads/AdService';
@@ -421,6 +422,7 @@ export class Game {
       parts.burst(f.x, f.y + 0.2, f.z, 6, 0xffffff, { speed: 2, up: 1, size: 0.06, life: 0.4 });
     });
     let fresh = newcomer(this.world.level.id);
+    let twist = newElite(this.world.level.id);
     b.on('spawn', ({ fighter: f }) => {
       this.sfx.pop();
       if (f.kind === fresh) {
@@ -428,6 +430,11 @@ export class Game {
         fresh = undefined;
         this.sfx.event();
         this.fx.banner(t(`debut.${f.kind}`), 'event');
+      }
+      if (f.elite && f.elite === twist) {
+        twist = undefined;
+        this.sfx.event();
+        this.fx.banner(t(`elite.${f.elite}`), 'event');
       }
       if (f.y <= RING.waterY + 0.5) parts.burst(f.x, RING.waterY + 0.1, f.z, 14, r.splashColor, { speed: 2.5, up: 5, size: 0.1 });
     });
@@ -597,6 +604,43 @@ export class Game {
       parts.burst(f.x, f.y + 0.7, f.z, 22, 0xff4d5e, { speed: 4, up: 5, size: 0.12, life: 0.7 });
       parts.burst(f.x, f.y + 0.7, f.z, 8, 0x1d1424, { speed: 4, up: 5, size: 0.05, life: 0.7 });
       this.popAt(t('fx.split'), f.x, f.y + 1.8, f.z, 'strong');
+    });
+    b.on('foil', ({ fighter: f, left }) => {
+      r.squash(f.id);
+      if (left > 0) {
+        this.sfx.foil();
+        this.popAt(tRandom('fx.foil'), f.x, f.y + 1.6, f.z, 'slip');
+        parts.burst(f.x, f.y + 0.7, f.z, 7, 0xdfe8f2, { speed: 3, up: 2.5, size: 0.08, life: 0.4 });
+        return;
+      }
+      this.sfx.foilTear();
+      r.addShake(0.2);
+      for (const c of [0xffffff, 0xb4c3d3]) parts.burst(f.x, f.y + 0.7, f.z, 14, c, { speed: 5, up: 4, size: 0.13, life: 0.6 });
+      this.popAt(t('fx.foilTear'), f.x, f.y + 1.8, f.z, 'strong');
+    });
+    b.on('ghost', ({ fighter: f, faded }) => {
+      if (faded) this.sfx.ghost();
+      parts.burst(f.x, f.y + 0.7, f.z, 6, 0xbfe8ff, { speed: 1.5, up: 1.5, size: 0.11, life: 0.4, grav: -1 });
+    });
+    b.on('fuse', ({ fighter: f }) => {
+      this.sfx.fuse();
+      this.popAt(tRandom('fx.fuse'), f.x, f.y + 1.8, f.z, 'panic');
+    });
+    b.on('eliteBlast', ({ fighter: f }) => {
+      this.sfx.boom();
+      r.addShake(0.35);
+      r.addPunch(0.05);
+      for (const c of [0xff7a1a, 0xffd23f, 0xffffff]) parts.burst(f.x, f.y + 0.5, f.z, 16, c, { speed: 7, up: 4, size: 0.15, life: 0.45, grav: 4 });
+      this.popAt(t('fx.slam'), f.x, f.y + 1.8, f.z, 'crit');
+    });
+    b.on('double', ({ fighter: f }) => {
+      this.sfx.pop();
+      this.sfx.boing();
+      this.popAt(t('fx.double'), f.x, f.y + 2, f.z, 'panic');
+    });
+    b.on('hug', ({ fighter: f }) => {
+      this.sfx.kiss();
+      this.popAt(tRandom('fx.love'), f.x, f.y + 1.9, f.z, 'slip');
     });
     b.on('bossLaser', ({ firing }) => {
       if (!firing) {

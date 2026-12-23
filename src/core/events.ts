@@ -127,6 +127,17 @@ export type GameEvents = {
   blast: { fighter: Fighter };
   /** Watermelon fell apart. */
   split: { fighter: Fighter };
+  /** Elites: a hit only tore the foil (left: hits it still takes). */
+  foil: { fighter: Fighter; left: number };
+  /** Ghost turned see-through / solid again. */
+  ghost: { fighter: Fighter; faded: boolean };
+  /** The bomb's fuse is lit / it blew up. */
+  fuse: { fighter: Fighter };
+  eliteBlast: { fighter: Fighter };
+  /** Double: two tiny copies jump back onto the rim. */
+  double: { fighter: Fighter };
+  /** An enemy in love got hold of the hero. */
+  hug: { fighter: Fighter };
   /** Player's softness bubble regrew / swallowed a hit. */
   shield: { fighter: Fighter; up: boolean };
   ultReady: Record<string, never>;

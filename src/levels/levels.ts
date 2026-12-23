@@ -1,5 +1,6 @@
 import { BALANCE } from '../config/balance';
 import { BOSS } from '../config/bosses';
+import { newElite, randomElite, eliteFits, type EliteKind } from '../config/elites';
 import { ENEMIES } from '../config/enemies';
 import type { EnemyKind } from '../entities/fighter';
 import { levelType, type LevelType } from './levelTypes';
@@ -7,6 +8,7 @@ import { levelType, type LevelType } from './levelTypes';
 export interface SpawnDef {
   kind: EnemyKind;
   giant?: boolean;
+  elite?: EliteKind;
 }
 
 export interface WaveDef {
@@ -23,6 +25,8 @@ export interface LevelDef {
   flushGoal: number;
   /** Special rules; omitted = knock everyone off. */
   type?: LevelType;
+  /** King of the Rim: who comes first (the debut of an elite). */
+  first?: SpawnDef;
   /** Boss level: which Shkibidon (1 = first met on level 5). */
   boss?: number;
 }
@@ -51,6 +55,13 @@ export function randomKind(rng: () => number, level: number): EnemyKind {
   return pick(rng, level);
 }
 
+/** Random enemy, sometimes with an elite modifier. */
+export function randomSpawn(rng: () => number, level: number, noPlugs = false): SpawnDef {
+  const kind = pick(rng, level, noPlugs);
+  const elite = randomElite(rng, level, kind);
+  return elite ? { kind, elite } : { kind };
+}
+
 /** noPlugs: leave out enemies that block flushes (levels where only flushes count). */
 function pick(rng: () => number, level: number, noPlugs = false): EnemyKind {
   const pool = KINDS.filter((k) => (ENEMIES[k].from ?? 1) <= level && !(noPlugs && ENEMIES[k].plugs));
@@ -74,12 +85,15 @@ export function getLevel(n: number, rng?: () => number): LevelDef {
   if (n % 5 === 0) {
     // Boss level: Shkibidon plus a few helpers (more keep jumping in during the fight).
     const helpers: SpawnDef[] = [];
-    for (let k = 0; k < Math.min(5, 2 + Math.floor(n / 10)); k++) helpers.push({ kind: pick(r, n) });
+    for (let k = 0; k < Math.min(5, 2 + Math.floor(n / 10)); k++) helpers.push(randomSpawn(r, n));
     return { id: n, waves: [{ enemies: helpers, interval: 1.2 }], flushGoal: 1, boss: n / 5 };
   }
   const type = levelType(n);
   // King of the Rim has no waves: the world keeps spawning until the time is up.
-  if (type === 'king') return { id: n, type, waves: [], flushGoal: Math.min(20, 4 + n) };
+  if (type === 'king') {
+    const twist = newElite(n);
+    return { id: n, type, waves: [], flushGoal: Math.min(20, 4 + n), first: twist && { kind: 'banana', elite: twist } };
+  }
   const flushOnly = type === 'flushOnly';
   const waveCount = Math.min(6, 3 + Math.floor((n - 1) / 3));
   const waves: WaveDef[] = [];
@@ -87,10 +101,13 @@ export function getLevel(n: number, rng?: () => number): LevelDef {
     const full = Math.min(12, 4 + Math.floor(n / 2) + i);
     const size = flushOnly ? Math.ceil(full * BALANCE.levelTypes.flushOnly.sizeMul) : full;
     const enemies: SpawnDef[] = [];
-    for (let k = 0; k < size; k++) enemies.push({ kind: pick(r, n, flushOnly) });
+    for (let k = 0; k < size; k++) enemies.push(randomSpawn(r, n, flushOnly));
     // A newcomer opens the first wave and leads every next one.
     const fresh = newcomer(n);
     if (fresh) enemies[0] = { kind: fresh };
+    // So does a new elite modifier.
+    const twist = newElite(n);
+    if (twist) enemies[0] = { kind: eliteFits(twist, enemies[0].kind) ? enemies[0].kind : 'banana', elite: twist };
     if (i === waveCount - 1) {
       if (n % 3 === 0) enemies.push({ kind: pick(r, n, flushOnly), giant: true });
     }

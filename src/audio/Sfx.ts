@@ -114,6 +114,11 @@ export class Sfx {
   boo = () => this.play('boo', { vary: 0.05 });
   baby = () => this.play('baby', { vary: 0.15 });
   stage = () => this.play('stage');
+  foil = () => this.play('foil', { vary: 0.1 });
+  foilTear = () => this.play('foilTear', { vary: 0.05 });
+  ghost = () => this.play('ghost', { vary: 0.08 });
+  fuse = () => this.play('fuse', { vary: 0.04 });
+  kiss = () => this.play('kiss', { vary: 0.1 });
   splat = () => this.play('splat', { vary: 0.08 });
 }
 

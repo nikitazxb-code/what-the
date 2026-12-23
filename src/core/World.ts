@@ -1,15 +1,17 @@
 import { arenaFor } from '../config/arenas';
 import { BALANCE } from '../config/balance';
 import { BOSS, bossDef } from '../config/bosses';
+import { ELITE, type EliteKind } from '../config/elites';
 import { ENEMIES } from '../config/enemies';
 import { BOWL_A, BOWL_B, MEAN_R, RING, clampToBowl, edgeSide, newFrame, ringFrame, ringPoint, ringPos, surfaceSlope, surfaceY, type Side } from '../arena/ring';
 import { dirTo, distance, inArc, knockback, wrapAngle } from '../combat/combat';
 import { createFighter, setState, type EnemyKind, type Fighter } from '../entities/fighter';
 import { updateEnemy } from '../entities/enemies/chaser';
+import { dressElite, isFaded, lightFuse, updateElite } from '../entities/enemies/elites';
 import { BEAT, breakStability, createBossState, isGuarded, recover, updateBoss, type BossState } from '../entities/bosses/shkibidon';
 import { breakSpeakers, hitSpeaker, updateSpeakers } from '../entities/bosses/speakers';
 import { applyRule, updateChaos } from '../levels/chaos';
-import { levelScale, randomKind, type LevelDef, type SpawnDef } from '../levels/levels';
+import { levelScale, randomKind, randomSpawn, type LevelDef, type SpawnDef } from '../levels/levels';
 import type { PlayerStats } from '../progression/stats';
 import { STAGES, stageBody, stageHas } from '../entities/player/stages';
 import type { EventBus } from './EventBus';
@@ -226,7 +228,9 @@ export class World {
     if (this.level.type === 'chaos') updateChaos(this, dt);
     this.updateDuckling(dt);
     for (const f of this.fighters) {
-      if (isEnemy(f) && f.state === 'active') updateEnemy(this, f, dt);
+      if (!isEnemy(f) || f.state !== 'active') continue;
+      if (f.elite) updateElite(this, f, dt);
+      updateEnemy(this, f, dt);
     }
     this.updateDashHits();
     for (const f of this.fighters) this.integrate(f, dt);
@@ -245,7 +249,7 @@ export class World {
   // ---------- combat ----------
 
   hit(attacker: Fighter | null, target: Fighter, dmg: number, baseKb: number, dir: { x: number; z: number }): void {
-    if (target.state !== 'active' || target.invuln > 0) return;
+    if (target.state !== 'active' || target.invuln > 0 || isFaded(target)) return;
     // The hero and the arena never hurt the duck, only enemies do.
     if (target.kind === 'duckling' && (!attacker || attacker === this.player)) return;
     if (target.kind === 'speaker') {
@@ -268,6 +272,10 @@ export class World {
       this.bus.emit('shield', { fighter: target, up: false });
       return;
     }
+    if (target.elite === 'foil') {
+      this.hitFoil(target, attacker, baseKb, dir);
+      return;
+    }
     const def = isEnemy(target) ? ENEMIES[target.kind] : undefined;
     if (def?.slippery) {
       // Soap: nobody knows where it goes.
@@ -275,6 +283,7 @@ export class World {
       dir = { x: Math.cos(a), z: Math.sin(a) };
       target.slipT = BALANCE.soapSlide.time;
     }
+    if (target.elite === 'skates') target.slipT = Math.max(target.slipT, ELITE.skates.slideTime);
     target.wetness = Math.min(999, target.wetness + dmg * target.dmgTaken);
     let kb = knockback(baseKb, target.wetness, attacker ? attacker.power : 1, target.softness, target.mass);
     const crit = !!attacker && attacker.crit > 0 && this.rng() < attacker.crit;
@@ -289,7 +298,10 @@ export class World {
     target.hurtX = dir.x;
     target.hurtZ = dir.z;
     target.lastHitBy = attacker ? attacker.id : null;
+    target.ai.hugging = false;
+    if (target.elite === 'love') target.ai.springCd = ELITE.love.rest;
     this.bus.emit('hit', { attacker, target, strength: kb, crit });
+    lightFuse(this, target);
     if (def?.wobbly && attacker && attacker.state === 'active' && distance(attacker, target) < BALANCE.jelly.range) {
       const back = Math.min(BALANCE.jelly.maxKb, kb * BALANCE.jelly.share) / Math.max(1, attacker.mass);
       attacker.vx -= dir.x * back;
@@ -299,12 +311,44 @@ export class World {
     if (def?.splits && target.wetness >= BALANCE.split.wetness) this.split(target, def.splits, dir);
   }
 
+  /** Foil: keeps dry and hardly moves until it is torn to pieces. */
+  private hitFoil(f: Fighter, attacker: Fighter | null, baseKb: number, dir: { x: number; z: number }): void {
+    const kb = knockback(baseKb, 0, attacker ? attacker.power : 1, f.softness, f.mass) * ELITE.foil.kbMul;
+    f.vx += dir.x * Math.min(kb, 4);
+    f.vz += dir.z * Math.min(kb, 4);
+    f.hitFlash = 0.1;
+    f.lastHitBy = attacker ? attacker.id : null;
+    if (--f.hp <= 0) {
+      f.elite = null;
+      f.elitePaid = true;
+      f.windupT = 0;
+      f.stun = Math.max(f.stun, 0.5);
+    }
+    this.bus.emit('foil', { fighter: f, left: f.hp });
+  }
+
+  /** Knocked off: two tiny copies jump back from where it went over. */
+  private leaveCopies(f: Fighter & { kind: EnemyKind }): void {
+    for (const side of [-1, 1]) {
+      const c = this.makeEnemy(f.kind, false, 'tiny');
+      const to = ringPos(f.rt + (side * ELITE.double.apart) / MEAN_R, 0);
+      c.x = c.px = f.x;
+      c.y = c.py = f.y;
+      c.z = c.pz = f.z;
+      c.facing = f.facing;
+      c.abilityCd = 0.8;
+      c.spawn = { style: 'jump', fx: c.x, fy: c.y, fz: c.z, tx: to.x, tz: to.z, dur: ELITE.double.jump, peak: 2 };
+      setState(c, 'spawning');
+      this.updateRing(c);
+      this.born.push(c);
+    }
+    this.bus.emit('double', { fighter: f });
+  }
+
   /** Fall apart into two smaller enemies that jump to both sides of the hit. */
   private split(f: Fighter, into: EnemyKind, dir: { x: number; z: number }): void {
     for (const side of [-1, 1]) {
-      const h = createFighter(into, this.nameFor(into, f.giant), f.giant);
-      this.scaleEnemy(h);
-      if (this.chaosRule) applyRule(this, h, this.chaosRule);
+      const h = this.makeEnemy(into, f.giant, f.elite === 'tiny' ? 'tiny' : null);
       h.x = h.px = f.x - dir.z * side * 0.3;
       h.z = h.pz = f.z + dir.x * side * 0.3;
       h.y = h.py = f.y;
@@ -371,7 +415,7 @@ export class World {
     if (lead.minionT <= 0) {
       lead.minionT = BOSS.minions.every;
       const helpers = this.aliveEnemies() - this.bosses.filter((b) => !b.flushed).length;
-      if (this.spawnQueue.length === 0 && helpers < BOSS.minions.max) this.spawnEnemy({ kind: randomKind(this.rng, this.level.id) });
+      if (this.spawnQueue.length === 0 && helpers < BOSS.minions.max) this.spawnEnemy(randomSpawn(this.rng, this.level.id));
     }
   }
 
@@ -470,12 +514,10 @@ export class World {
   }
 
   spawnEnemy(spawn: SpawnDef | EnemyKind, opts: { angle?: number; instant?: boolean; style?: SpawnStyle } = {}): Fighter {
-    const { kind, giant = false } = typeof spawn === 'string' ? { kind: spawn } : spawn;
-    const f = createFighter(kind, this.nameFor(kind, giant), giant);
-    this.scaleEnemy(f);
+    const { kind, giant = false, elite }: SpawnDef = typeof spawn === 'string' ? { kind: spawn } : spawn;
+    const f = this.makeEnemy(kind, giant, elite);
     // Look around first, tricks later.
     f.abilityCd = 0.8;
-    if (this.chaosRule) applyRule(this, f, this.chaosRule);
     let angle = opts.angle ?? 0;
     if (opts.angle === undefined) {
       for (let i = 0; i < 10; i++) {
@@ -522,10 +564,20 @@ export class World {
     return f;
   }
 
+  /** A new enemy with everything that applies to it: level growth, its modifier, the rule of a chaos level. */
+  private makeEnemy(kind: EnemyKind, giant: boolean, elite: EliteKind | null = null): Fighter {
+    const f = createFighter(kind, this.nameFor(kind, giant), giant);
+    this.scaleEnemy(f);
+    dressElite(f, elite);
+    if (this.chaosRule) applyRule(this, f, this.chaosRule);
+    return f;
+  }
+
   /** Turn an enemy into another kind on the spot, keeping its place, motion and wetness. */
   transform(f: Fighter, kind: EnemyKind): void {
     const s = createFighter(kind, this.nameFor(kind, f.giant), f.giant);
     this.scaleEnemy(s);
+    dressElite(s, f.elite);
     Object.assign(f, { kind, name: s.name, radius: s.radius, mass: s.mass, speed: s.speed, power: s.power, softness: s.softness, windupT: 0 });
     f.ai.panicT = 0;
     f.ai.actT = 0;
@@ -657,7 +709,7 @@ export class World {
       iz /= len;
     }
     const canAct = p.stun <= 0;
-    const speed = p.speed * (p.wetSlow > 0 ? BALANCE.wet.slowFactor : 1);
+    const speed = p.speed * (p.wetSlow > 0 ? BALANCE.wet.slowFactor : 1) * (p.heldT > 0 ? ELITE.love.slow : 1);
     if (canAct) {
       p.wx = ix * speed;
       p.wz = iz * speed;
@@ -778,7 +830,7 @@ export class World {
     let best: Fighter | null = null;
     let bestScore = Infinity;
     for (const e of this.enemies()) {
-      if (e.state !== 'active') continue;
+      if (e.state !== 'active' || isFaded(e)) continue;
       const d = Math.hypot(e.x - x, e.z - z);
       if (d > PL.assistRange) continue;
       const ang = Math.abs(wrapAngle(Math.atan2(e.z - z, e.x - x) - heading));
@@ -813,7 +865,7 @@ export class World {
       pl.z += pl.dz * PL.speed * dt;
       let hit = false;
       for (const e of this.enemies()) {
-        if (e.state !== 'active') continue;
+        if (e.state !== 'active' || isFaded(e)) continue;
         if (Math.hypot(e.x - pl.x, e.z - pl.z) > PL.radius + e.radius) continue;
         const owner = this.fighters.find((f) => f.id === pl.owner) ?? null;
         this.hit(owner, e, PL.dmg, PL.baseKb, { x: pl.dx, z: pl.dz });
@@ -833,7 +885,7 @@ export class World {
     let best: Fighter | null = null;
     let bestD = Infinity;
     for (const e of this.enemies()) {
-      if (e.state !== 'active') continue;
+      if (e.state !== 'active' || isFaded(e)) continue;
       const d = distance(p, e);
       if (d > reach + e.radius) continue;
       const ang = Math.abs(wrapAngle(Math.atan2(e.z - p.z, e.x - p.x) - p.facing));
@@ -1079,8 +1131,15 @@ export class World {
     f.drained = side === 'in' && this.ultPulls(f);
     f.windupT = 0;
     f.ai.lunging = false;
+    f.ai.fuseT = 0;
     setState(f, 'falling');
     this.bus.emit('fell', { fighter: f, side });
+    if (f.elite === 'double' && isEnemy(f) && !f.drained && this.state === 'playing') {
+      // Once is enough, even if it climbs back.
+      f.elite = null;
+      f.elitePaid = true;
+      this.leaveCopies(f);
+    }
     if (f === this.duckling) {
       if (this.state === 'playing') {
         this.state = 'lost';
@@ -1105,7 +1164,7 @@ export class World {
   }
 
   private coinMul(f: Fighter): number {
-    return (f.giant ? 3 : 1) * (ENEMIES[f.kind as EnemyKind]?.bonus ?? 1);
+    return (f.giant ? 3 : 1) * (f.elite || f.elitePaid ? ELITE.bonus : 1) * (ENEMIES[f.kind as EnemyKind]?.bonus ?? 1);
   }
 
   private onSplash(f: Fighter): void {
@@ -1243,7 +1302,7 @@ export class World {
   }
 
   private resolveCollisions(): void {
-    const list = this.fighters.filter((f) => f.state === 'active');
+    const list = this.fighters.filter((f) => f.state === 'active' && !isFaded(f));
     const SP = BALANCE.spring;
     for (let i = 0; i < list.length; i++) {
       for (let j = i + 1; j < list.length; j++) {
@@ -1505,8 +1564,13 @@ export class World {
     this.spawnTimer -= dt;
     if (this.spawnTimer > 0) return;
     this.spawnTimer = K.spawnEvery;
+    if (this.level.first && this.waveIndex < 0) {
+      this.waveIndex = 0;
+      this.spawnEnemy(this.level.first);
+      return;
+    }
     if (this.aliveEnemies() < Math.min(K.maxCap, K.max + K.perLevel * this.level.id)) {
-      this.spawnEnemy({ kind: randomKind(this.rng, this.level.id), giant: this.rng() < K.giantChance });
+      this.spawnEnemy(this.rng() < K.giantChance ? { kind: randomKind(this.rng, this.level.id), giant: true } : randomSpawn(this.rng, this.level.id));
     }
   }
 
@@ -1574,6 +1638,7 @@ function tickTimers(f: Fighter, dt: number): void {
   f.invuln = Math.max(0, f.invuln - dt);
   f.slipT = Math.max(0, f.slipT - dt);
   f.wetSlow = Math.max(0, f.wetSlow - dt);
+  f.heldT = Math.max(0, f.heldT - dt);
   f.hitFlash = Math.max(0, f.hitFlash - dt);
   f.ai.springCd = Math.max(0, f.ai.springCd - dt);
 }

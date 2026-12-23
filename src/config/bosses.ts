@@ -36,15 +36,15 @@ export const BOSS = {
    */
   speakers: {
     count: 2,
-    hp: 3,
+    hp: 2,
     /** Where they land: ring-parameter distance from the boss and offset across the walkway. */
-    spread: 0.55,
-    offset: 0.8,
+    spread: 0.4,
+    offset: 0.4,
     everyBeats: 4,
     warnBeats: 2,
     radius: 2.7,
-    dmg: 8,
-    kb: 6.5,
+    dmg: 6,
+    kb: 4,
     body: { speed: 0, mass: 60, radius: 0.55, power: 1, softness: 1 },
   },
   /** Mama: hatches little potties, one per beat, while fewer than `max` are around. */
@@ -92,7 +92,7 @@ export interface BossDef {
 export const BOSSES: readonly BossDef[] = [
   { look: 'plain', stages: [['spit', 'ram']] },
   { look: 'glasses', stages: [['laser', 'spit', 'laser', 'ram']] },
-  { look: 'dj', stages: [['speakers', 'laser', 'spit', 'ram']] },
+  { look: 'dj', stages: [['speakers', 'laser', 'spit', 'ram']], stability: 0.75 },
   { look: 'mama', stages: [['babies', 'spit', 'babies', 'ram']] },
   { look: 'giant', stages: [['slam', 'ram', 'slam', 'spit']], size: 1.4 },
   { look: 'opera', stages: [['aria', 'spit', 'aria', 'ram']] },

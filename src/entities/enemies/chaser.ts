@@ -2,6 +2,7 @@ import { BALANCE } from '../../config/balance';
 import { ENEMIES, type EnemyDef } from '../../config/enemies';
 import { MEAN_R, RING, ringPos } from '../../arena/ring';
 import { dirTo, distance, inArc, wrapAngle } from '../../combat/combat';
+import { hug, isFaded } from './elites';
 import type { EnemyKind, Fighter } from '../fighter';
 import type { World } from '../../core/World';
 
@@ -18,6 +19,13 @@ export function updateEnemy(w: World, f: Fighter, dt: number): void {
   if (w.event?.kind === 'dance') {
     // Disco: everyone dances, nobody fights.
     f.windupT = 0;
+    return;
+  }
+
+  if (f.elite === 'love') {
+    // Forgot all about fighting.
+    f.windupT = 0;
+    if (f.stun <= 0) embrace(w, f);
     return;
   }
 
@@ -74,9 +82,11 @@ export function updateEnemy(w: World, f: Fighter, dt: number): void {
   }
 
   const dist = distance(f, p);
-  if (f.abilityCd <= 0 && startSpecial(w, f, def, p, dist)) return;
+  // See-through hands can't slap.
+  const solid = !isFaded(f);
+  if (solid && f.abilityCd <= 0 && startSpecial(w, f, def, p, dist)) return;
   const reach = def.lunges ? BALANCE.lunge.range : f.radius + p.radius + def.attackRange * f.scale;
-  if (dist < reach && f.attackCd <= 0 && !def.prickly) {
+  if (solid && dist < reach && f.attackCd <= 0 && !def.prickly) {
     const d = dirTo(f, p);
     f.facing = Math.atan2(d.z, d.x);
     f.windupT = def.windup;
@@ -84,6 +94,13 @@ export function updateEnemy(w: World, f: Fighter, dt: number): void {
     return;
   }
 
+  // The cactus walks right into your arms; the toaster prefers to stay out of reach.
+  const stopDist = def.prickly ? 0 : def.shoots ? BALANCE.toast.keepAway : f.radius + p.radius + 0.25;
+  approach(f, p, dist, stopDist);
+}
+
+/** Run up to someone: along the rim from afar, straight at them when close. */
+function approach(f: Fighter, p: Fighter, dist: number, stopDist: number): void {
   let ax: number;
   let az: number;
   const dA = wrapAngle(p.rt - f.rt);
@@ -99,10 +116,13 @@ export function updateEnemy(w: World, f: Fighter, dt: number): void {
     az /= l;
   }
   const c = centreLine(f, 1);
-  // The cactus walks right into your arms; the toaster prefers to stay out of reach.
-  const stopDist = def.prickly ? 0 : def.shoots ? BALANCE.toast.keepAway : f.radius + p.radius + 0.25;
   if (dist > stopDist) move(f, ax + c.x, az + c.z, f.speed);
   else f.facing = Math.atan2(p.z - f.z, p.x - f.x);
+}
+
+function embrace(w: World, f: Fighter): void {
+  const p = w.player;
+  if (hug(w, f)) approach(f, p, distance(f, p), 0);
 }
 
 /** Special moves run on their own clock (abilityCd). True: a move has started, nothing else this step. */

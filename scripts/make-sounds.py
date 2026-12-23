@@ -233,6 +233,13 @@ add('boo', room(mix(voice(0.6, 330, 150, 'o', 0.03, 0.01, 0.3, nasal=0.3), 0.35 
 add('baby', mix(voice(0.16, 620, 780, 'a', 0.02, 0.01, 0.1, nasal=0.6), (0.17, voice(0.28, 700, 480, 'a', 0.04, 0.01, 0.16, nasal=0.6))), 0.5)
 add('stage', room(mix(*[(0.16 * i, 0.6 * brass(0.2 if i < 3 else 0.9, n(s))) for i, s in enumerate((-12, -9, -6, -4))], (0.48, 0.5 * brass(0.9, n(-12))), (0.48, tone(0.8, 90, 40, decay=0.3))), 0.3), 0.75)
 
+# ---- elites
+add('foil', mix(0.6 * sum(tone(0.12, f, f * 0.98, decay=0.025) for f in (2100, 3370, 4900)) / 3, *[(0.09 * rng.random(), (0.3 + 0.7 * rng.random()) * noise(0.014, 4500 + 3500 * rng.random(), 5000, 1.6, 0.0005, 0.004)) for _ in range(14)]), 0.45)
+add('foilTear', mix(*[(0.012 * i + 0.008 * rng.random(), (0.4 + 0.6 * rng.random()) * noise(0.022, 3000 + 130 * i + 1500 * rng.random(), 5200, 1.7, 0.0005, 0.006)) for i in range(30)], (0.02, 0.5 * noise(0.35, 2600, 5200, 1.2, 0.03, 0.14))), 0.55)
+add('ghost', room(mix(tone(0.55, 520, 880, (1, 0.25), attack=0.12, decay=0.3, vib=0.03), 0.3 * noise(0.45, 1500, 3200, 0.8, 0.12, 0.2)), 0.4, 0.5), 0.3)
+add('fuse', mix(noise(1.35, 5200, 6800, 1.5, 0.02, 1.4) * 0.6, *[(1.3 * rng.random(), 0.8 * noise(0.012, 4000 + 2500 * rng.random(), 3500, 2, 0.0004, 0.003)) for _ in range(34)], 0.35 * tone(1.35, 420, 1250, (1, 0.2), attack=0.5, decay=2)), 0.35)
+add('kiss', mix(0.6 * noise(0.03, 2600, 1500, 1.4, 0.004, 0.01), tone(0.13, 700, 1900, (1, 0.4), attack=0.02, decay=0.05), (0.14, 0.45 * pluck(0.35, n(16), 0.8)), (0.22, 0.45 * pluck(0.4, n(19), 0.8))), 0.45)
+
 # ---- one file. It opens with a click at MARK: players find it to cancel the delay mp3 decoders add.
 MARK = 0.05
 GAP = 0.08

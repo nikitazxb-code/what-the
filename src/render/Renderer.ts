@@ -11,6 +11,8 @@ import type { BossState } from '../entities/bosses/shkibidon';
 import { BEAT, isHidden } from '../entities/bosses/shkibidon';
 import { beatsToBlast, isLive } from '../entities/bosses/speakers';
 import type { Fighter } from '../entities/fighter';
+import { ELITE } from '../config/elites';
+import { isFaded } from '../entities/enemies/elites';
 import { wrapAngle } from '../combat/combat';
 import { t } from '../i18n';
 import { Particles } from '../fx/Particles';
@@ -46,6 +48,7 @@ import {
   type CharParts,
 } from './characters';
 import { bakeStill } from './bake';
+import { dressModel } from './eliteLook';
 import { RigPool, type Rig } from './rigs';
 import { buildDuck, buildToilet, type ToiletView } from './toilet';
 import { outlined, toon } from './materials';
@@ -89,6 +92,7 @@ const DISCO_SKY = 0x1a0633;
 interface CharView extends Rig {
   /** What the model was built for: a fighter that turns into another kind gets a new one. */
   kind: Fighter['kind'];
+  elite: Fighter['elite'];
   /** Which model this is, for the pool. */
   model: string;
   label: HTMLDivElement | null;
@@ -450,7 +454,7 @@ export class GameRenderer {
       if (f.state === 'gone') continue;
       seen.add(f.id);
       let v = this.views.get(f.id);
-      if (v && v.kind !== f.kind) {
+      if (v && (v.kind !== f.kind || v.elite !== f.elite)) {
         this.dropView(v);
         v = undefined;
       }
@@ -660,8 +664,9 @@ export class GameRenderer {
   private syncBlasts(world: World, dt: number): void {
     let n = 0;
     for (const f of world.fighters) {
-      if (f.state !== 'active' || f.ai.actT <= 0) continue;
-      if (f.kind === 'microwave') {
+      if (f.state !== 'active' || (f.ai.actT <= 0 && f.ai.fuseT <= 0)) continue;
+      const lit = f.ai.fuseT > 0;
+      if (lit || f.kind === 'microwave') {
         let m = this.blastViews[n];
         if (!m) {
           m = new THREE.Mesh(this.markerGeo, this.blastMat);
@@ -670,10 +675,10 @@ export class GameRenderer {
           this.blastViews.push(m);
         }
         n++;
-        const k = 1 - f.ai.actT / BALANCE.blast.countdown;
+        const k = lit ? 1 - f.ai.fuseT / ELITE.bomb.fuse : 1 - f.ai.actT / BALANCE.blast.countdown;
         m.visible = true;
         m.position.set(f.x, 0.08, f.z);
-        m.scale.setScalar(BALANCE.blast.radius * f.scale * (1 + Math.sin(this.time * (12 + k * 40)) * 0.05));
+        m.scale.setScalar((lit ? ELITE.bomb.radius : BALANCE.blast.radius) * f.scale * (1 + Math.sin(this.time * (12 + k * 40)) * 0.05));
       } else if (f.kind === 'vacuum' && Math.random() < dt * 60) {
         const S = BALANCE.suck;
         const a = f.facing + (Math.random() - 0.5) * ((S.arcDeg * Math.PI) / 180);
@@ -830,8 +835,11 @@ export class GameRenderer {
         ? [`boss-${look}${twin}`, () => buildShkibidon(look, twin)]
         : f.kind === 'player'
           ? [`player-${paper}`, () => buildPaperHero(paper)]
-          : [f.kind, BUILDERS[f.kind]];
+          : f.elite
+            ? this.eliteModel(f.kind, f.elite)
+            : [f.kind, BUILDERS[f.kind]];
     const rig = this.rigs.take(model, build);
+    if (f.elite === 'ghost') rig.material.transparent = true;
     this.scene.add(rig.group);
     let label: HTMLDivElement | null = null;
     if (f.kind !== 'player' && f.kind !== 'boss' && f.kind !== 'speaker') {
@@ -842,6 +850,7 @@ export class GameRenderer {
     return {
       ...rig,
       kind: f.kind,
+      elite: f.elite,
       model,
       label,
       labelText: '',
@@ -858,6 +867,25 @@ export class GameRenderer {
       minVy: 0,
       wasAir: false,
     };
+  }
+
+  private eliteModel(kind: Fighter['kind'], elite: NonNullable<Fighter['elite']>): [string, () => CharParts] {
+    const build = BUILDERS[kind];
+    return [`${kind}+${elite}`, () => dressModel(build(), elite, build)];
+  }
+
+  /** Elites: the bomb's sparks, the hearts of the one in love, the see-through ghost. */
+  private animateElite(v: CharView, f: Fighter, x: number, y: number, z: number, dt: number): void {
+    const cs = CAMERA.charScale * f.scale;
+    if (f.elite === 'ghost') {
+      const want = isFaded(f) ? 0.22 : 0.92;
+      v.material.opacity += (want - v.material.opacity) * (1 - Math.exp(-dt * 14));
+    } else if (f.elite === 'bomb' && f.ai.fuseT > 0) {
+      const a = v.yaw;
+      if (Math.random() < dt * 60) this.particles.burst(x + Math.cos(a) * 0.2 * cs, y + (v.labelY - 0.05) * cs, z - Math.sin(a) * 0.2 * cs, 1, Math.random() < 0.5 ? 0xffd23f : 0xff7a1a, { speed: 1.6, up: 2, size: 0.08, life: 0.3 });
+    } else if (f.elite === 'love' && Math.random() < dt * (f.ai.hugging ? 14 : 3)) {
+      this.particles.burst(x, y + v.labelY * cs * 0.9, z, 1, Math.random() < 0.5 ? 0xff3d7f : 0xff9ad5, { speed: 0.8, up: 1.8, size: 0.13, life: 0.7, grav: -1 });
+    }
   }
 
   /** Shkibidon sings on the beat, shakes before a ram, reels when its stability is broken. */
@@ -1098,7 +1126,7 @@ export class GameRenderer {
       v.armR.rotation.x = 2.4;
       v.armL.rotation.x = 2.0;
     }
-    if (f.kind === 'cactus' && active && hurt === 0) {
+    if ((f.kind === 'cactus' || f.elite === 'love') && active && hurt === 0) {
       // Come here!
       v.armL.rotation.x = v.armR.rotation.x = -1.35 + Math.sin(t * 6 + f.id) * 0.12;
       v.armL.rotation.z = -0.75;
@@ -1174,6 +1202,7 @@ export class GameRenderer {
     const party = this.discoK > 0.02 && f.kind !== 'player';
     const glow = v.material.emissive;
     if (burning) glow.setRGB(0.5 + Math.sin(t * 40) * 0.2, 0.15, 0);
+    else if (f.ai.fuseT > 0 && active) glow.setRGB(0.5 + Math.sin(t * (14 + 26 * (1 - f.ai.fuseT / ELITE.bomb.fuse))) * 0.5, 0.06, 0);
     else if (f.kind === 'microwave' && f.ai.actT > 0 && active) glow.setRGB(0.55 + Math.sin(t * (14 + 26 * (1 - f.ai.actT / BALANCE.blast.countdown))) * 0.45, 0.05, 0);
     else if (party && flash === 0) glow.set(DISCO[(Math.floor(t * 4.5) + f.id) % DISCO.length]).multiplyScalar(0.45 * this.discoK);
     else glow.setRGB(flash, flash * 0.2, flash * 0.2);
@@ -1184,6 +1213,8 @@ export class GameRenderer {
       v.armL.rotation.z = -2.6 + Math.sin(t * 30) * 0.5;
       v.armR.rotation.z = 2.6 - Math.sin(t * 30) * 0.5;
     }
+
+    if (f.elite && active && live) this.animateElite(v, f, x, y, z, dt);
 
     if (onRim && this.shadows.count < MAX_SHADOWS) {
       const s = (f.radius + 0.12) * Math.max(0.4, 1 - Math.max(0, airH) * 0.15);
