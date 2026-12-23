@@ -93,6 +93,8 @@ export const ENEMIES: Record<EnemyKind, EnemyDef> = {
   // Sumo Watermelon: heavy; soak it and it splits into two angry halves.
   melon: { speed: 2.6, mass: 2.4, radius: 0.52, power: 1.15, softness: 1.2, attackRange: 0.6, windup: 0.4, cooldown: 1.25, dmg: 11, baseKb: 6.8, gender: 'm', splits: 'melonHalf', from: 28, weight: 2 },
   melonHalf: { speed: 4.3, mass: 0.8, radius: 0.36, power: 0.9, softness: 1, attackRange: 0.5, windup: 0.24, cooldown: 0.85, dmg: 6, baseKb: 4.8, gender: 'f', weight: 0 },
+  // Mama Shkibidon's little one: tiny, fast and loud. Comes only with her.
+  potty: { speed: 5, mass: 0.6, radius: 0.3, power: 0.9, softness: 0.9, attackRange: 0.45, windup: 0.24, cooldown: 0.9, dmg: 5, baseKb: 4, gender: 'm', weight: 0 },
 };
 
 /** "Giant" modifier, multiplies the base def. */

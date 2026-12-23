@@ -108,6 +108,12 @@ export class Sfx {
   prick = () => this.play('prick', { vary: 0.08 });
   countdown = () => this.play('countdown');
   boom = () => this.play('boom', { vary: 0.05 });
+  rocket = () => this.play('rocket', { vary: 0.08 });
+  slam = () => this.play('slam', { vary: 0.05 });
+  aria = () => this.play('aria');
+  boo = () => this.play('boo', { vary: 0.05 });
+  baby = () => this.play('baby', { vary: 0.15 });
+  stage = () => this.play('stage');
   splat = () => this.play('splat', { vary: 0.08 });
 }
 

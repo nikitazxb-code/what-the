@@ -3,7 +3,7 @@ import { BOSS } from '../config/bosses';
 import { ENEMIES, GIANT } from '../config/enemies';
 import type { Side } from '../arena/ring';
 
-export type EnemyKind = 'banana' | 'match' | 'dumpling' | 'crumb' | 'sock' | 'pickle' | 'rubber' | 'roach' | 'qtip' | 'plug' | 'toaster' | 'soap' | 'vacuum' | 'jelly' | 'ninja' | 'cactus' | 'microwave' | 'melon' | 'melonHalf';
+export type EnemyKind = 'banana' | 'match' | 'dumpling' | 'crumb' | 'sock' | 'pickle' | 'rubber' | 'roach' | 'qtip' | 'plug' | 'toaster' | 'soap' | 'vacuum' | 'jelly' | 'ninja' | 'cactus' | 'microwave' | 'melon' | 'melonHalf' | 'potty';
 /**
  * 'boss': Shkibidon (see config/bosses.ts, entities/bosses/). 'speaker': its loudspeaker, a breakable prop.
  * 'duckling': the rubber duck to protect (guardDuck levels).

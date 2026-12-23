@@ -30,7 +30,7 @@ export interface Plane {
 /** A lob that lands on a marked spot: a water blob of the boss or a slice of toast. */
 export interface Spit {
   id: number;
-  kind: 'water' | 'toast';
+  kind: 'water' | 'toast' | 'rocket';
   /** The enemy that threw it; null: the boss (hurts everybody else alike). */
   owner: Fighter | null;
   x: number;
@@ -92,6 +92,19 @@ export type GameEvents = {
   /** Climbed back onto the rim after falling to the floor. */
   bossBack: { fighter: Fighter };
   bossFlush: { fighter: Fighter; coins: number };
+  /** One of the twins is flushed, the other one is furious. */
+  twinFlush: { fighter: Fighter; left: Fighter; coins: number };
+  /** Emperor: the next phase of the fight. */
+  bossStage: { fighter: Fighter };
+  /** A special move starts. */
+  bossTrick: { fighter: Fighter; trick: 'babies' | 'slam' | 'aria' | 'air' | 'haunt' };
+  /** Landed on the rim with all his weight. */
+  bossSlam: { fighter: Fighter };
+  /** Ghost: moved behind the hero from x, y, z; then BOO. */
+  bossHaunt: { fighter: Fighter; x: number; y: number; z: number };
+  bossBoo: { fighter: Fighter };
+  /** Mama's little one jumped out. */
+  hatch: { fighter: Fighter };
   /** v2+ laser: charging (aim line) or firing. */
   bossLaser: { fighter: Fighter; firing: boolean };
   /** v3+: hit the boss while its speakers still protect it. */

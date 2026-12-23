@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
+import type { BossLook } from '../config/bosses';
 import type { StageDef } from '../entities/player/stages';
 import { outlined, outlinedScaled, toon } from './materials';
 import { buildDuck } from './toilet';
@@ -1174,16 +1175,33 @@ export function buildDuckling(): CharParts {
   return rig(body, { bodyY: 0.1, armY: 0.5, armX: 0.46, armLen: 0.14, legX: 0.18, legH: 0.12, shoe: 0xff8a1f, flashMats: [skin], labelY: 1.35 });
 }
 
-export function buildShkibidon(version = 1): CharParts {
+/** Colours of each version: porcelain, seat and shoes, skin. */
+const BOSS_COLORS: Record<BossLook, [number, number, number]> = {
+  plain: [0xffffff, 0x4fb3ff, 0x8be04e],
+  glasses: [0xffffff, 0x4fb3ff, 0x8be04e],
+  dj: [0xffffff, 0x4fb3ff, 0x8be04e],
+  mama: [0xffe3ef, 0xff5fa2, 0xa6e86a],
+  giant: [0xe8d9c0, 0x8a5a2b, 0xff8a4a],
+  opera: [0xffffff, 0xd6263f, 0xffc9a0],
+  twins: [0xffffff, 0xffc62e, 0x5fc8ff],
+  cyber: [0xaebbd0, 0x19f0ff, 0x8fa0ff],
+  ghost: [0xe6ecff, 0xb9a6ff, 0xdfe6ff],
+  emperor: [0xffc62e, 0xd6263f, 0x8be04e],
+};
+
+/** twin: the second of the twins wears other colours. */
+export function buildShkibidon(look: BossLook = 'plain', twin = 0): CharParts {
   const body = new THREE.Group();
-  const porcelain = toon(0xffffff);
+  const [cBody, cSeat, cSkin] = twin ? [0xffffff, 0xff5fd2, 0xffa64a] : BOSS_COLORS[look];
+  const shades = look === 'glasses' || look === 'dj' || look === 'emperor';
+  const porcelain = toon(cBody);
   const base = outlined(new THREE.CylinderGeometry(0.3, 0.38, 0.35, 18), porcelain, 0.025);
   base.position.y = 0.18;
   body.add(base);
   const bowl = outlined(new THREE.CylinderGeometry(0.72, 0.42, 0.5, 22), porcelain, 0.03);
   bowl.position.y = 0.6;
   body.add(bowl);
-  const seatMat = toon(0x4fb3ff);
+  const seatMat = toon(cSeat);
   const seat = outlined(new THREE.TorusGeometry(0.66, 0.08, 10, 26), seatMat, 0.02);
   seat.rotation.x = Math.PI / 2;
   seat.position.y = 0.87;
@@ -1201,19 +1219,20 @@ export function buildShkibidon(version = 1): CharParts {
   // The head, rising out of the bowl on a springy neck.
   const head = new THREE.Group();
   head.position.y = 1.05;
-  const skin = toon(0x8be04e);
+  const skin = toon(cSkin);
   const skull = outlined(new THREE.SphereGeometry(0.48, 22, 16), skin, 0.03);
   skull.scale.set(1, 1.08, 0.95);
   skull.position.y = 0.38;
   head.add(skull);
   const curl = outlined(new THREE.TorusGeometry(0.1, 0.03, 8, 14, Math.PI * 1.6), toon(0x2f2a4a), 0.01);
   curl.position.set(0.05, 0.92, 0);
-  head.add(curl);
-  head.add(eye(-0.18, 0.55, 0.36, 0.14, false));
-  head.add(eye(0.18, 0.55, 0.36, 0.14, false));
+  if (look === 'plain' || look === 'glasses' || look === 'dj') head.add(curl);
+  const angry = look === 'giant' || look === 'emperor';
+  head.add(eye(-0.18, 0.55, 0.36, 0.14, angry));
+  head.add(eye(0.18, 0.55, 0.36, 0.14, angry));
   const brow = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.06, 0.05), new THREE.MeshBasicMaterial({ color: BLACK }));
   brow.position.set(0, 0.74, 0.4);
-  head.add(brow);
+  if (look !== 'twins' && look !== 'mama' && look !== 'ghost' && look !== 'cyber') head.add(brow);
   // Singing mouth: a dark oval with a tongue, scaled open/closed on the beat.
   const mouthG = new THREE.Group();
   mouthG.position.set(0, 0.2, 0.42);
@@ -1225,7 +1244,7 @@ export function buildShkibidon(version = 1): CharParts {
   mouthG.scale.set(1.3, 0.5, 1);
   head.add(mouthG);
   let lensMat: THREE.MeshToonMaterial | undefined;
-  if (version >= 2) {
+  if (shades) {
     // v2 "in Glasses": round shades whose lenses glow red while the laser charges.
     lensMat = new THREE.MeshToonMaterial({ color: 0x1d1424, emissive: 0x000000 });
     for (const x of [-0.18, 0.18]) {
@@ -1240,7 +1259,7 @@ export function buildShkibidon(version = 1): CharParts {
     bridge.position.set(0, 0.58, 0.5);
     head.add(bridge);
   }
-  if (version >= 3) {
+  if (look === 'dj') {
     // v3 "the DJ": big headphones.
     const cupMat = toon(0xff5fd2);
     const band = outlined(new THREE.TorusGeometry(0.56, 0.055, 8, 24, Math.PI), toon(0x2f2a4a), 0.015);
@@ -1253,6 +1272,7 @@ export function buildShkibidon(version = 1): CharParts {
       head.add(cup);
     }
   }
+  dressBoss(look, twin, head, body, (m) => (lensMat = m));
   body.add(head);
 
   // Plunger microphone in the right hand.
@@ -1263,7 +1283,7 @@ export function buildShkibidon(version = 1): CharParts {
   cup.rotation.x = Math.PI;
   cup.position.y = 0.27;
   mic.add(cup);
-  const parts = rig(body, { bodyY: 0.18, armY: 0.85, armX: 0.78, armLen: 0.3, legX: 0.2, legH: 0.18, shoe: 0x4fb3ff, flashMats: [porcelain, skin], labelY: 2.4 });
+  const parts = rig(body, { bodyY: 0.18, armY: 0.85, armX: 0.78, armLen: 0.3, legX: 0.2, legH: 0.18, shoe: cSeat, flashMats: [porcelain, skin], labelY: 2.4 });
   mic.position.set(0, -0.3, 0.12);
   mic.rotation.x = -0.6;
   parts.armR.add(mic);
@@ -1271,4 +1291,163 @@ export function buildShkibidon(version = 1): CharParts {
   parts.mouth = mouthG;
   parts.lens = lensMat;
   return parts;
+}
+
+/** What makes each version of the boss himself: hats, hair, gadgets. */
+function dressBoss(look: BossLook, twin: number, head: THREE.Group, body: THREE.Group, setLens: (m: THREE.MeshToonMaterial) => void): void {
+  const put = (to: THREE.Group, geo: THREE.BufferGeometry, color: number, x: number, y: number, z: number, line = 0.018) => {
+    const m = outlined(geo, toon(color), line);
+    m.position.set(x, y, z);
+    to.add(m);
+    return m;
+  };
+  if (look === 'mama') {
+    // Curlers, lashes, lips and a string of pearls.
+    for (const [x, y, z] of [[-0.3, 0.82, 0.02], [0, 0.95, 0.08], [0.3, 0.82, 0.02], [-0.16, 0.92, -0.25], [0.16, 0.92, -0.25]]) {
+      put(head, new THREE.CylinderGeometry(0.12, 0.12, 0.28, 12), 0xff7fc0, x, y, z).rotation.z = Math.PI / 2;
+    }
+    for (const s of [-1, 1]) {
+      for (let i = 0; i < 3; i++) {
+        const lash = new THREE.Mesh(new THREE.BoxGeometry(0.02, 0.11, 0.02), new THREE.MeshBasicMaterial({ color: BLACK }));
+        lash.position.set(s * (0.13 + i * 0.07), 0.7 - i * 0.015, 0.43 - i * 0.02);
+        lash.rotation.z = -s * (0.1 + i * 0.3);
+        head.add(lash);
+      }
+    }
+    const lips = outlined(new THREE.TorusGeometry(0.17, 0.045, 8, 20), toon(0xff2f6d), 0.01);
+    lips.position.copy(head.children.find((o) => o instanceof THREE.Group && o.position.y === 0.2)!.position);
+    lips.scale.set(1.25, 0.75, 1);
+    head.add(lips);
+    for (let i = 0; i < 9; i++) {
+      const a = (i / 8) * Math.PI;
+      put(body, new THREE.SphereGeometry(0.07, 10, 8), 0xffffff, Math.cos(a) * 0.62, 0.83 - Math.sin(a) * 0.12, 0.35 + Math.sin(a) * 0.35, 0.012);
+    }
+  } else if (look === 'giant') {
+    // Mohawk, two fangs and a spiked collar.
+    for (let i = 0; i < 6; i++) {
+      const a = -0.5 + i * 0.33;
+      const spike = put(head, new THREE.ConeGeometry(0.11, 0.38, 6), 0xffe14d, 0, 0.38 + Math.cos(a) * 0.62, -Math.sin(a) * 0.6 + 0.02);
+      spike.rotation.x = -a;
+    }
+    for (const x of [-0.14, 0.14]) put(head, new THREE.ConeGeometry(0.05, 0.15, 6), 0xffffff, x, 0.12, 0.47, 0.012);
+    for (let i = 0; i < 9; i++) {
+      const a = (i / 9) * Math.PI * 2 + 0.17;
+      const n = put(body, new THREE.ConeGeometry(0.08, 0.24, 6), 0xd8dee8, Math.cos(a) * 0.78, 0.87, Math.sin(a) * 0.78, 0.014);
+      n.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), new THREE.Vector3(Math.cos(a), 0, Math.sin(a)));
+    }
+  } else if (look === 'opera') {
+    // Horned helmet, golden braids, a curly moustache and a bow tie.
+    put(head, new THREE.SphereGeometry(0.52, 20, 10, 0, Math.PI * 2, 0, Math.PI / 2.3), 0xc9d6e6, 0, 0.47, 0);
+    put(head, new THREE.SphereGeometry(0.07, 10, 8), 0xffc62e, 0, 1.02, 0, 0.012);
+    for (const s of [-1, 1]) {
+      put(head, new THREE.ConeGeometry(0.11, 0.42, 10), 0xfff3d0, s * 0.55, 0.95, 0).rotation.z = -s * 0.5;
+      for (let i = 0; i < 4; i++) put(head, new THREE.SphereGeometry(0.12 - i * 0.014, 10, 8), 0xffd23f, s * 0.52, 0.42 - i * 0.17, 0.1, 0.014);
+      put(head, new THREE.SphereGeometry(0.06, 8, 6), 0xd6263f, s * 0.52, -0.22, 0.1, 0.012);
+      const m = new THREE.Mesh(new THREE.TorusGeometry(0.1, 0.03, 6, 14, Math.PI * 1.2), new THREE.MeshBasicMaterial({ color: BLACK }));
+      m.position.set(s * 0.1, 0.37, 0.46);
+      m.rotation.z = s > 0 ? Math.PI * 1.0 : Math.PI * 0.8;
+      head.add(m);
+      const bow = put(body, new THREE.ConeGeometry(0.15, 0.26, 4), 0x2a2433, s * 0.13, 0.72, 0.72, 0.014);
+      bow.rotation.z = s * Math.PI / 2;
+    }
+  } else if (look === 'twins') {
+    // Propeller caps.
+    const [a, b] = twin ? [0xff5fd2, 0xffe14d] : [0xffc62e, 0x3a7bff];
+    put(head, new THREE.SphereGeometry(0.5, 20, 10, 0, Math.PI * 2, 0, Math.PI / 2.6), a, 0, 0.45, 0);
+    put(head, new THREE.CylinderGeometry(0.26, 0.28, 0.05, 18), b, 0, 0.83, 0.38, 0.014).rotation.x = 0.1;
+    put(head, new THREE.CylinderGeometry(0.03, 0.03, 0.16, 8), 0x2a2433, 0, 1.02, 0, 0.01);
+    const blade = put(head, new RoundedBoxGeometry(0.7, 0.03, 0.12, 1, 0.01), b, 0, 1.1, 0, 0.014);
+    blade.rotation.y = 0.5;
+  } else if (look === 'cyber') {
+    // Visor (glows with the laser), antenna and two jets on the tank.
+    const visor = new THREE.MeshToonMaterial({ color: 0x1d1424, emissive: 0x000000 });
+    const v = outlined(new RoundedBoxGeometry(0.78, 0.26, 0.16, 2, 0.06), visor, 0.02);
+    v.position.set(0, 0.55, 0.42);
+    v.userData.keep = true;
+    head.add(v);
+    setLens(visor);
+    const eyeLine = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.05, 0.02), new THREE.MeshBasicMaterial({ color: 0xff2a4a }));
+    eyeLine.position.set(0, 0.55, 0.52);
+    head.add(eyeLine);
+    put(head, new THREE.SphereGeometry(0.5, 20, 10, 0, Math.PI * 2, 0, Math.PI / 2.7), 0x7d86a8, 0, 0.46, -0.01);
+    put(head, new THREE.CylinderGeometry(0.02, 0.02, 0.35, 6), 0x2a2433, 0.2, 1.05, 0, 0.01);
+    put(head, new THREE.SphereGeometry(0.07, 10, 8), 0xff2a4a, 0.2, 1.24, 0, 0.012);
+    for (const s of [-1, 1]) {
+      put(body, new THREE.CylinderGeometry(0.17, 0.2, 0.75, 14), 0xff4d5e, s * 0.68, 1.15, -0.62);
+      put(body, new THREE.ConeGeometry(0.17, 0.28, 14), 0xffffff, s * 0.68, 1.66, -0.62);
+      put(body, new THREE.CylinderGeometry(0.12, 0.19, 0.14, 14), 0x2a2433, s * 0.68, 0.72, -0.62, 0.014);
+    }
+  } else if (look === 'ghost') {
+    // Night cap and a sheet with a wavy hem.
+    const cap = put(head, new THREE.ConeGeometry(0.44, 0.75, 18), 0x8c6bff, 0.06, 1.05, -0.04);
+    cap.rotation.z = -0.25;
+    put(head, new THREE.TorusGeometry(0.42, 0.08, 8, 22), 0xffffff, 0, 0.74, 0).rotation.x = Math.PI / 2;
+    put(head, new THREE.SphereGeometry(0.11, 10, 8), 0xffffff, 0.19, 1.45, -0.04);
+    for (let i = 0; i < 12; i++) {
+      const a = (i / 12) * Math.PI * 2;
+      const drop = put(body, new THREE.CapsuleGeometry(0.15, 0.3 + (i % 2) * 0.16, 4, 10), 0xf4f6ff, Math.cos(a) * 0.66, 0.6 - (i % 2) * 0.07, Math.sin(a) * 0.66, 0.018);
+      drop.scale.z = 0.8;
+    }
+  } else if (look === 'emperor') {
+    // Crown with rubies, an ermine collar and a cape.
+    put(head, new THREE.CylinderGeometry(0.42, 0.38, 0.22, 20), 0xffd23f, 0, 0.92, 0);
+    for (let i = 0; i < 7; i++) {
+      const a = (i / 7) * Math.PI * 2 + Math.PI / 2;
+      put(head, new THREE.ConeGeometry(0.1, 0.3, 6), 0xffd23f, Math.cos(a) * 0.36, 1.15, Math.sin(a) * 0.36, 0.016);
+      put(head, new THREE.SphereGeometry(0.055, 8, 6), i % 2 ? 0x19c8e8 : 0xff2f4d, Math.cos(a) * 0.42, 0.92, Math.sin(a) * 0.42, 0.01);
+      put(head, new THREE.SphereGeometry(0.05, 8, 6), 0xffffff, Math.cos(a) * 0.36, 1.31, Math.sin(a) * 0.36, 0.01);
+    }
+    for (let i = 0; i < 14; i++) {
+      const a = (i / 14) * Math.PI * 2;
+      put(body, new THREE.SphereGeometry(0.17, 10, 8), 0xffffff, Math.cos(a) * 0.72, 0.8, Math.sin(a) * 0.72, 0.016);
+    }
+    const cape = put(body, new RoundedBoxGeometry(1.5, 1.45, 0.08, 2, 0.04), 0xb3163a, 0, 0.92, -0.88);
+    cape.rotation.x = 0.12;
+  }
+}
+
+/** Mama Shkibidon's little one: a potty with a green head and a dummy. */
+export function buildPotty(): CharParts {
+  const body = new THREE.Group();
+  const pink = toon(0xffc9e0);
+  const bowl = outlined(new THREE.CylinderGeometry(0.33, 0.22, 0.34, 18), pink, 0.02);
+  bowl.position.y = 0.2;
+  body.add(bowl);
+  const seat = outlined(new THREE.TorusGeometry(0.31, 0.05, 8, 20), toon(0xff5fa2), 0.014);
+  seat.rotation.x = Math.PI / 2;
+  seat.position.y = 0.38;
+  body.add(seat);
+  const skin = toon(0xa6e86a);
+  const skull = outlined(new THREE.SphereGeometry(0.27, 18, 12), skin, 0.02);
+  skull.position.y = 0.6;
+  body.add(skull);
+  const curl = outlined(new THREE.TorusGeometry(0.06, 0.02, 6, 12, Math.PI * 1.6), toon(0x2f2a4a), 0.008);
+  curl.position.set(0.02, 0.92, 0);
+  body.add(curl);
+  body.add(eye(-0.1, 0.67, 0.21, 0.085, false), eye(0.1, 0.67, 0.21, 0.085, false));
+  const plate = outlined(new THREE.CylinderGeometry(0.1, 0.1, 0.03, 14), toon(0x3fb0ff), 0.012);
+  plate.rotation.x = Math.PI / 2;
+  plate.position.set(0, 0.5, 0.27);
+  body.add(plate);
+  const ring = outlined(new THREE.TorusGeometry(0.05, 0.016, 6, 14), toon(0xffe14d), 0.008);
+  ring.position.set(0, 0.47, 0.31);
+  body.add(ring);
+  return rig(body, { bodyY: 0.12, armY: 0.35, armX: 0.34, armLen: 0.16, legX: 0.11, legH: 0.12, shoe: 0xff5fa2, flashMats: [pink, skin], labelY: 1.25 });
+}
+
+/** Cyber Shkibidon's rocket, nose along +y. */
+export function buildRocket(): THREE.Group {
+  const g = new THREE.Group();
+  g.add(outlined(new THREE.CylinderGeometry(0.17, 0.17, 0.5, 12), toon(0xffffff), 0.02));
+  const nose = outlined(new THREE.ConeGeometry(0.17, 0.3, 12), toon(0xff4d5e), 0.02);
+  nose.position.y = 0.4;
+  g.add(nose);
+  for (let i = 0; i < 3; i++) {
+    const a = (i / 3) * Math.PI * 2;
+    const fin = outlined(new THREE.BoxGeometry(0.2, 0.2, 0.04), toon(0x3a7bff), 0.014);
+    fin.position.set(Math.cos(a) * 0.2, -0.2, Math.sin(a) * 0.2);
+    fin.rotation.y = -a;
+    g.add(fin);
+  }
+  return g;
 }

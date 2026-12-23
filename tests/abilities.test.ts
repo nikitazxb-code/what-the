@@ -4,7 +4,8 @@ import { BOSS } from '../src/config/bosses';
 import { EventBus } from '../src/core/EventBus';
 import type { GameEvents } from '../src/core/events';
 import { NO_INPUT, World } from '../src/core/World';
-import { attackOrder, onBeam, setBossPhase } from '../src/entities/bosses/shkibidon';
+import { onBeam, setBossPhase } from '../src/entities/bosses/shkibidon';
+import { bossDef } from '../src/config/bosses';
 import { stageHas } from '../src/entities/player/stages';
 
 const STEP = 1 / 60;
@@ -52,8 +53,8 @@ describe('softness aura (stage 7)', () => {
 
 describe('Shkibidon v2 laser', () => {
   it('only v2+ uses the laser', () => {
-    expect(attackOrder(1)).not.toContain('laser');
-    expect(attackOrder(2)).toContain('laser');
+    expect(bossDef(1).stages[0]).not.toContain('laser');
+    expect(bossDef(2).stages[0]).toContain('laser');
   });
 
   it('charges, then hits whoever stands on the beam', () => {

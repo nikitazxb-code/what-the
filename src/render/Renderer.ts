@@ -8,7 +8,7 @@ import { STAGES } from '../entities/player/stages';
 import type { World } from '../core/World';
 import { BOSS } from '../config/bosses';
 import type { BossState } from '../entities/bosses/shkibidon';
-import { BEAT } from '../entities/bosses/shkibidon';
+import { BEAT, isHidden } from '../entities/bosses/shkibidon';
 import { beatsToBlast, isLive } from '../entities/bosses/speakers';
 import type { Fighter } from '../entities/fighter';
 import { wrapAngle } from '../combat/combat';
@@ -27,6 +27,8 @@ import {
   buildRoach,
   buildQtip,
   buildPlug,
+  buildPotty,
+  buildRocket,
   buildShkibidon,
   buildSpeaker,
   buildRubber,
@@ -69,7 +71,8 @@ const BUILDERS: Record<Fighter['kind'], () => CharParts> = {
   microwave: buildMicrowave,
   melon: buildMelon,
   melonHalf: buildMelonHalf,
-  boss: buildShkibidon,
+  boss: () => buildShkibidon(),
+  potty: buildPotty,
   speaker: buildSpeaker,
   duckling: buildDuckling,
 };
@@ -138,7 +141,7 @@ export class GameRenderer {
   private readonly peelMesh = bakeStill(buildPeel());
   private readonly duckViews = new Map<number, DuckView>();
   private readonly markerGeo = new THREE.RingGeometry(0.75, 1, 28);
-  private bossState: BossState | null = null;
+  private bosses: readonly BossState[] = [];
   /** Softness aura bubble around the hero (stage 7). */
   private readonly bubble = new THREE.Mesh(
     new THREE.SphereGeometry(1, 24, 16),
@@ -158,6 +161,7 @@ export class GameRenderer {
   private readonly spitGeo = new THREE.SphereGeometry(0.32, 14, 10);
   private readonly spitMat = new THREE.MeshToonMaterial({ color: 0x3fd0ff, emissive: 0x0a4a66 });
   private readonly toastMesh = bakeStill(buildToast());
+  private readonly rocketMesh = bakeStill(buildRocket());
   private readonly toastMarkerMat = new THREE.MeshBasicMaterial({ color: 0xff8a1f, transparent: true, opacity: 0.85, depthWrite: false });
   /** Where a microwave is about to blow up. */
   private readonly blastViews: THREE.Mesh[] = [];
@@ -186,6 +190,7 @@ export class GameRenderer {
   private readonly sky = new THREE.Color();
   private readonly tmpColor = new THREE.Color();
   private punch = 0;
+  private bossZoom = 1;
   private dancing = false;
   private zoomNow = 1;
   private quality = 1;
@@ -306,12 +311,27 @@ export class GameRenderer {
       this.camAz = wrapAngle(this.camAz + wrapAngle(want - this.camAz) * (1 - Math.exp(-CAMERA.follow * dt)));
     }
     this.punch = Math.max(0, this.punch - dt * 0.9);
-    const zoom = 1 + this.punch;
+    this.bossZoom += (this.zoomForBosses(world) - this.bossZoom) * (1 - Math.exp(-CAMERA.boss.rate * dt));
+    const zoom = this.bossZoom + this.punch;
     if (Math.abs(zoom - this.zoomNow) > 1e-4) {
       this.zoomNow = zoom;
       this.camera.zoom = zoom;
       this.camera.updateProjectionMatrix();
     }
+  }
+
+  /** How far to zoom out to see the bosses' hats (they are tall, and some fly). */
+  private zoomForBosses(world: World): number {
+    let zoom = 1;
+    for (const b of world.bosses) {
+      const f = b.f;
+      if (f.state !== 'active' && f.state !== 'spawning') continue;
+      const h = f.y + 0.4 + 2.9 * CAMERA.charScale * f.scale;
+      const away = -(f.x * Math.cos(this.camAz) + f.z * Math.sin(this.camAz));
+      const up = away * Math.sin(ELEVATION) + h * Math.cos(ELEVATION);
+      if (up > 0) zoom = Math.min(zoom, (this.camera.top * CAMERA.boss.top) / up);
+    }
+    return Math.max(CAMERA.boss.minZoom, zoom);
   }
 
   private placeCamera(shake: number): void {
@@ -421,7 +441,7 @@ export class GameRenderer {
     this.time += dt;
     this.followPlayer(world, dt);
     this.dancing = world.event?.kind === 'dance';
-    this.bossState = world.boss;
+    this.bosses = world.bosses;
     this.shake = Math.max(0, this.shake - dt * 2.5);
     this.placeCamera(this.shake * this.shake);
     this.shadows.count = 0;
@@ -534,21 +554,40 @@ export class GameRenderer {
         const blast = left === 0 && isLive(f);
         const warn = left > 0 && left <= S.warnBeats;
         if (!blast && !warn) continue;
-        let m = this.waveViews[n];
-        if (!m) {
-          m = new THREE.Mesh(this.markerGeo, this.waveMat);
-          m.rotation.x = -Math.PI / 2;
-          this.scene.add(m);
-          this.waveViews.push(m);
-        }
-        n++;
-        m.visible = true;
+        const m = this.waveView(n++);
         m.position.set(f.x, blast ? 0.5 : 0.06, f.z);
         m.scale.setScalar(S.radius * (blast ? 0.25 + 0.9 * Math.min(1, k * 1.8) : 1 + Math.sin(this.time * 20) * 0.04));
         if (blast && k > 0.6) m.visible = false;
       }
     }
+    // Circles of the bosses themselves: stay out, then the wave.
+    for (const o of world.bosses) {
+      if (o.flushed || o.f.state !== 'active') continue;
+      if (o.warn) {
+        const m = this.waveView(n++);
+        m.position.set(o.warn.x, 0.07, o.warn.z);
+        m.scale.setScalar(o.warn.r * Math.min(1, 0.4 + o.warn.t * 5) * (1 + Math.sin(this.time * 24) * 0.04));
+      }
+      if (o.wave) {
+        const m = this.waveView(n++);
+        m.position.set(o.wave.x, 0.5, o.wave.z);
+        m.scale.setScalar(o.wave.r * (0.25 + 0.95 * Math.min(1, o.wave.t * 3.5)));
+        if (o.wave.t > 0.32) m.visible = false;
+      }
+    }
     for (let i = n; i < this.waveViews.length; i++) this.waveViews[i].visible = false;
+  }
+
+  private waveView(i: number): THREE.Mesh {
+    let m = this.waveViews[i];
+    if (!m) {
+      m = new THREE.Mesh(this.markerGeo, this.waveMat);
+      m.rotation.x = -Math.PI / 2;
+      this.scene.add(m);
+      this.waveViews.push(m);
+    }
+    m.visible = true;
+    return m;
   }
 
   /** Pulses calmly around the duck, turns red and fast as it gets soaked. */
@@ -588,8 +627,8 @@ export class GameRenderer {
       seen.add(sp.id);
       let v = this.spitViews.get(sp.id);
       if (!v) {
-        const toast = sp.kind === 'toast';
-        const blob = toast ? this.toastMesh.clone() : new THREE.Mesh(this.spitGeo, this.spitMat);
+        const toast = sp.kind !== 'water';
+        const blob = sp.kind === 'toast' ? this.toastMesh.clone() : sp.kind === 'rocket' ? this.rocketMesh.clone() : new THREE.Mesh(this.spitGeo, this.spitMat);
         const marker = new THREE.Mesh(this.markerGeo, toast ? this.toastMarkerMat : this.spitMarkerMat);
         marker.rotation.x = -Math.PI / 2;
         const fr = ringFrame(sp.tx, sp.tz, this.frame);
@@ -600,11 +639,15 @@ export class GameRenderer {
       }
       v.blob.position.set(sp.x, sp.y, sp.z);
       if (sp.kind === 'toast') v.blob.rotation.set(this.time * 11 + sp.id, sp.id, 0);
+      else if (sp.kind === 'rocket') {
+        v.blob.quaternion.setFromUnitVectors(UP, this.nrm.set(sp.vx, sp.vy, sp.vz).normalize());
+        this.particles.burst(sp.x, sp.y, sp.z, 1, Math.random() < 0.5 ? 0xff7a1a : 0xffd23f, { speed: 0.5, up: 0.5, size: 0.13, life: 0.3, grav: 0 });
+      }
       else {
         const sq = 1 + Math.sin(this.time * 30 + sp.id) * 0.12;
         v.blob.scale.set(sq, 2 - sq, sq);
       }
-      v.marker.scale.setScalar((sp.kind === 'toast' ? BALANCE.toast.radius : BOSS.spit.radius) * (1 + Math.sin(this.time * 16) * 0.1));
+      v.marker.scale.setScalar(LOB_RADIUS[sp.kind] * (1 + Math.sin(this.time * 16) * 0.1));
     }
     for (const [id, v] of this.spitViews) {
       if (seen.has(id)) continue;
@@ -778,11 +821,13 @@ export class GameRenderer {
   }
 
   private createView(f: Fighter): CharView {
-    const version = this.bossState?.version ?? 1;
+    const b = this.bosses.find((o) => o.f === f);
+    const look = b?.def.look ?? 'plain';
+    const twin = b?.twin ?? 0;
     const paper = STAGES[Math.max(1, Math.min(STAGES.length, f.stage)) - 1].model;
     const [model, build] =
       f.kind === 'boss'
-        ? [`boss${version}`, () => buildShkibidon(version)]
+        ? [`boss-${look}${twin}`, () => buildShkibidon(look, twin)]
         : f.kind === 'player'
           ? [`player-${paper}`, () => buildPaperHero(paper)]
           : [f.kind, BUILDERS[f.kind]];
@@ -826,7 +871,54 @@ export class GameRenderer {
       head.position.y = 1.05 + open * 0.12;
       head.rotation.z = Math.sin((b.beat + k) * Math.PI) * 0.18;
     }
-    if (b.phase === 'windup') {
+    if (b.phase === 'aria') {
+      // One endless note, arms wide.
+      if (mouth) mouth.scale.set(1.1 + Math.sin(t * 34) * 0.08, 1.9 + Math.sin(t * 34) * 0.15, 1);
+      if (head) {
+        head.position.y = 1.2;
+        head.rotation.z = Math.sin(t * 34) * 0.03;
+      }
+      v.body.position.x = 0;
+      v.body.rotation.x = -0.22;
+      v.armL.rotation.z = -1.7 + Math.sin(t * 5) * 0.15;
+      v.armR.rotation.z = 1.7 - Math.sin(t * 5) * 0.15;
+      if (Math.random() < 0.3) {
+        const p = v.group.position;
+        this.particles.burst(p.x, p.y + 2.6, p.z, 1, DISCO[Math.floor(Math.random() * DISCO.length)], { speed: 2, up: 2.5, size: 0.13, life: 0.8, grav: -1 });
+      }
+    } else if (b.phase === 'slam') {
+      v.body.position.x = 0;
+      const air = b.hopT >= 0;
+      // Crouch low, then fly with the arms up.
+      v.body.rotation.x = air ? -0.1 : 0.2;
+      if (!air) v.group.scale.y *= 0.82 + Math.sin(t * 40) * 0.03;
+      v.armL.rotation.z = air ? -2.6 : -0.9;
+      v.armR.rotation.z = air ? 2.6 : 0.9;
+    } else if (b.phase === 'air') {
+      v.body.position.x = 0;
+      v.body.rotation.x = 0.12;
+      v.legL.rotation.x = v.legR.rotation.x = 0.5 + Math.sin(t * 9) * 0.15;
+      const p = v.group.position;
+      if (!b.warn) for (const c of [0xff7a1a, 0xffd23f]) this.particles.burst(p.x + (Math.random() - 0.5), p.y + 0.4, p.z + (Math.random() - 0.5), 1, c, { speed: 0.6, up: -5, size: 0.16, life: 0.3, grav: 0 });
+    } else if (b.phase === 'haunt') {
+      v.body.position.x = Math.sin(t * 50) * 0.05;
+      v.body.rotation.x = -0.1;
+      v.armL.rotation.z = -2.5;
+      v.armR.rotation.z = 2.5;
+    } else if (b.phase === 'rest') {
+      // Puffed out: hit me.
+      v.body.position.x = 0;
+      v.body.rotation.x = 0.3 + Math.sin(t * 9) * 0.06;
+      if (head) head.position.y = 0.98 + Math.sin(t * 9) * 0.05;
+      if (Math.random() < 0.12) {
+        const p = v.group.position;
+        this.particles.burst(p.x, p.y + 2.4, p.z, 1, 0x8fe0ff, { speed: 1.5, up: 2, size: 0.1, life: 0.5 });
+      }
+    } else if (b.phase === 'babies') {
+      v.body.position.x = Math.sin(t * 45) * 0.05;
+      v.body.rotation.x = 0;
+      if (head) head.position.y += 0.15 * open;
+    } else if (b.phase === 'windup') {
       v.body.position.x = Math.sin(t * 60) * 0.06;
       v.body.rotation.x = -0.15;
     } else if (b.phase === 'ram') {
@@ -1069,8 +1161,13 @@ export class GameRenderer {
     g.scale.set(sx * cs, sy * (1 - 0.1 * dashK) * cs, sx * (1 + 0.3 * dashK) * cs);
     if (f.state === 'down') g.position.y = y + 0.08;
 
-    const boss = this.bossState;
-    if (boss && boss.f === f && active) this.animateBoss(v, boss, t);
+    if (f.kind === 'boss' && active) {
+      const boss = this.bosses.find((o) => o.f === f);
+      if (boss) {
+        this.animateBoss(v, boss, t);
+        if (isHidden(boss)) g.visible = false;
+      }
+    }
 
     const flash = f.hitFlash > 0 ? 0.6 : 0;
     const burning = f.ai.panicT > 0;
@@ -1114,6 +1211,7 @@ export class GameRenderer {
 }
 
 const BALANCE_DUCK_R = 1.7;
+const LOB_RADIUS = { water: BOSS.spit.radius, toast: BALANCE.toast.radius, rocket: BOSS.rocket.radius };
 
 interface Brush {
   root: THREE.Group;

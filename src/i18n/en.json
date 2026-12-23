@@ -226,5 +226,21 @@
   "fx.ninja": ["HI-YA!", "BEHIND YOU!"],
   "fx.hug": ["HUG!", "OUCH!"],
   "fx.ding": "DING!",
-  "fx.split": "CRACK!"
+  "fx.split": "CRACK!",
+  "boss.name4": "MAMA SHKIBIDON!",
+  "boss.name5": "GIANT SHKIBIDON!",
+  "boss.name6": "OPERA SHKIBIDON!",
+  "boss.name7": "SHKIBIDON TWINS!",
+  "boss.name8": "CYBER SHKIBIDON!",
+  "boss.name9": "GHOST SHKIBIDON!",
+  "boss.name10": "EMPEROR SHKIBIDON!",
+  "enemy.potty": "Mini Shkibidon",
+  "fx.babies": "KIDS, DINNER!",
+  "fx.aria": "LA-A-A-A!",
+  "fx.air": "LIFT-OFF!",
+  "fx.slam": "KABOOM!",
+  "fx.boo": "BOO!",
+  "fx.bossStage": "NOT OVER YET!",
+  "fx.twinFlush": "ONE DOWN!",
+  "fx.twinAngry": "BROTHER!!!"
 }

@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
+import { BOSSES } from '../src/config/bosses';
 import { QUALITY } from '../src/config/quality';
 import { Quality } from '../src/core/Quality';
 import { STAGES } from '../src/entities/player/stages';
@@ -28,9 +29,10 @@ const ALL: Record<string, () => chars.CharParts> = {
   melonHalf: chars.buildMelonHalf,
   speaker: chars.buildSpeaker,
   duckling: chars.buildDuckling,
-  boss1: () => chars.buildShkibidon(1),
-  boss3: () => chars.buildShkibidon(3),
+  potty: chars.buildPotty,
+  twin2: () => chars.buildShkibidon('twins', 1),
 };
+for (const b of BOSSES) ALL[`boss-${b.look}`] = () => chars.buildShkibidon(b.look);
 for (const s of STAGES) ALL[s.model] = () => chars.buildPaperHero(s.model);
 
 function meshes(o: THREE.Object3D): THREE.Mesh[] {
@@ -73,7 +75,7 @@ describe('baked characters', () => {
     it(`${name}: one mesh that moves like the original`, () => {
       const src = build();
       const rig = new RigPool().take(name, build);
-      expect(meshes(rig.group).length).toBeLessThanOrEqual(name === 'boss3' ? 3 : 1);
+      expect(meshes(rig.group).length).toBeLessThanOrEqual(src.lens ? 3 : 1);
       pose(jointsOf(src));
       pose(jointsOf({ ...rig, flashMats: [] }));
       const a = bounds(src.group);

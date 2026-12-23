@@ -1,10 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { BALANCE } from '../src/config/balance';
-import { BOSS } from '../src/config/bosses';
+import { BOSS, bossDef } from '../src/config/bosses';
 import { EventBus } from '../src/core/EventBus';
 import type { GameEvents } from '../src/core/events';
 import { NO_INPUT, World, type SimInput } from '../src/core/World';
-import { attackOrder } from '../src/entities/bosses/shkibidon';
 import { hasSpeakers, placeSpeakers } from '../src/entities/bosses/speakers';
 import { getLevel, type LevelDef } from '../src/levels/levels';
 import { levelType } from '../src/levels/levelTypes';
@@ -118,8 +117,8 @@ describe('DJ Shkibidon (v3)', () => {
   }
 
   it('sets up speakers as its first attack', () => {
-    expect(attackOrder(3)[0]).toBe('speakers');
-    expect(attackOrder(2)).not.toContain('speakers');
+    expect(bossDef(3).stages[0][0]).toBe('speakers');
+    expect(bossDef(2).stages[0]).not.toContain('speakers');
     const { world } = dj();
     run(world, 3);
     expect(world.fighters.filter((f) => f.kind === 'speaker').length).toBe(BOSS.speakers.count);

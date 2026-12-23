@@ -1,4 +1,5 @@
 import { Quality } from './Quality';
+import { bossId } from '../config/bosses';
 import { createAds } from '../ads';
 import type { AdService, RewardedPlacement } from '../ads/AdService';
 import { RING } from '../arena/ring';
@@ -252,7 +253,8 @@ export class Game {
 
   private bossName(): string {
     const v = this.world.level.boss ?? 1;
-    return t(v === 2 || v === 3 ? `boss.name${v}` : 'boss.name');
+    const id = bossId(v);
+    return t(id > 1 ? `boss.name${id}` : 'boss.name');
   }
 
   /** Night level: a dark sheet with a round hole that follows the hero. The disco lights it up. */
@@ -497,6 +499,50 @@ export class Game {
       this.hitstop = 0.12;
       this.fx.banner(t('fx.ult'), 'flush great');
     });
+    b.on('twinFlush', ({ fighter: f, left, coins }) => {
+      this.sfx.flush(3);
+      r.toilet.flush(2);
+      r.addShake(0.5);
+      parts.burst(f.x, RING.waterY + 0.3, f.z, 40, r.splashColor, { speed: 5, up: 12, size: 0.13, life: 1.2 });
+      this.fx.banner(t('fx.twinFlush'), 'event');
+      this.popAt(`+${coins}`, f.x, RING.waterY + 2, f.z, 'coins');
+      this.popAt(t('fx.twinAngry'), left.x, left.y + 3, left.z, 'panic');
+      this.hud.bumpCoins();
+    });
+    b.on('bossStage', ({ fighter: f }) => {
+      this.sfx.stage();
+      this.sfx.boom();
+      r.addShake(0.6);
+      r.addPunch(0.12);
+      this.hitstop = 0.15;
+      for (const c of [0xffd23f, 0xff2f4d, 0xffffff]) parts.burst(f.x, f.y + 1.5, f.z, 24, c, { speed: 8, up: 6, size: 0.16, life: 0.8 });
+      this.fx.banner(t('fx.bossStage'), 'boss');
+    });
+    b.on('bossTrick', ({ fighter: f, trick }) => {
+      if (trick === 'aria') this.sfx.aria();
+      else if (trick === 'air') this.sfx.rocket();
+      if (trick === 'aria' || trick === 'air' || trick === 'babies') this.popAt(t(`fx.${trick}`), f.x, f.y + 3.2, f.z, 'crit');
+    });
+    b.on('hatch', ({ fighter: f }) => {
+      this.sfx.baby();
+      parts.burst(f.x, f.y, f.z, 10, r.splashColor, { speed: 2.5, up: 4, size: 0.1, life: 0.5 });
+    });
+    b.on('bossSlam', ({ fighter: f }) => {
+      this.sfx.slam();
+      r.addShake(0.6);
+      r.squash(f.id);
+      parts.burst(f.x, f.y + 0.15, f.z, 26, 0xffffff, { speed: 8, up: 2, size: 0.17, life: 0.45 });
+      this.popAt(t('fx.slam'), f.x, f.y + 2.5, f.z, 'strong');
+    });
+    b.on('bossHaunt', ({ fighter: f, x, y, z }) => {
+      this.sfx.poof();
+      for (const p of [{ x, y, z }, f]) parts.burst(p.x, p.y + 1, p.z, 16, 0xc9b8ff, { speed: 2.5, up: 2, size: 0.16, life: 0.5, grav: -1 });
+    });
+    b.on('bossBoo', ({ fighter: f }) => {
+      this.sfx.boo();
+      r.addShake(0.35);
+      this.popAt(t('fx.boo'), f.x, f.y + 3, f.z, 'strong');
+    });
     b.on('climbBack', ({ fighter: f }) => this.popAt(t('fx.climbBack'), f.x, f.y + 1, f.z, 'panic'));
     b.on('bossBlocked', ({ fighter: f }) => {
       this.sfx.clank();
@@ -513,7 +559,11 @@ export class Game {
       for (const c of [0x6a3fd6, 0xffe14d, 0x1d1424]) parts.burst(f.x, f.y + 0.8, f.z, 10, c, { speed: 5, up: 5, size: 0.14, life: 0.7 });
       if (left === 0 && this.world.ultT <= 0 && !this.world.boss?.flushed) this.fx.banner(t('fx.bossOpen'), 'event');
     });
-    b.on('spit', ({ spit }) => (spit.kind === 'toast' ? this.sfx.toast() : this.sfx.spit()));
+    b.on('spit', ({ spit }) => {
+      if (spit.kind === 'toast') this.sfx.toast();
+      else if (spit.kind === 'rocket') this.sfx.rocket();
+      else this.sfx.spit();
+    });
     b.on('suck', ({ fighter: f }) => {
       this.sfx.suck();
       this.popAt(tRandom('fx.suck'), f.x, f.y + 1.6, f.z, 'slip');
@@ -557,6 +607,12 @@ export class Game {
       r.addShake(0.3);
     });
     b.on('spitLand', ({ x, y, z, kind }) => {
+      if (kind === 'rocket') {
+        this.sfx.boom();
+        r.addShake(0.25);
+        for (const c of [0xff7a1a, 0xffd23f, 0xffffff]) parts.burst(x, y + 0.3, z, 9, c, { speed: 5, up: 3, size: 0.15, life: 0.4 });
+        return;
+      }
       if (kind === 'toast') {
         this.sfx.crunch();
         parts.burst(x, y + 0.1, z, 12, 0xd9964a, { speed: 3.5, up: 4, size: 0.08, life: 0.5 });
