@@ -2,6 +2,7 @@ import { STAT_IDS, isMaxed, statCost, statValueText, type StatId } from '../prog
 import type { SaveData } from '../platform/save';
 import { BALANCE } from '../config/balance';
 import { SKINS, SLOTS, type SkinId } from '../config/skins';
+import type { DailyGift } from '../progression/daily';
 import { canOpenGolden, type ChestKind, type Loot } from '../progression/chests';
 import type { World } from '../core/World';
 import { levelType } from '../levels/levelTypes';
@@ -41,6 +42,17 @@ export interface WardrobeInfo {
   onOpen: (kind: ChestKind) => void;
   onAd: () => void;
   onWear: (id: SkinId) => void;
+  onBack: () => void;
+}
+
+export interface DailyInfo {
+  gifts: DailyGift[];
+  /** The next gift (0-6); ready: it can be taken now. */
+  step: number;
+  ready: boolean;
+  onTake: () => void;
+  /** "xN" for an ad. */
+  ad: AdOffer | null;
   onBack: () => void;
 }
 
@@ -97,8 +109,8 @@ export class Screens {
     this.root.classList.remove('open');
   }
 
-  /** chests.ready: something can be opened right now. */
-  menu(save: SaveData, pic: string, onPlay: () => void, onShop: () => void, chests: { ready: boolean; onOpen: () => void }, heroUp: AdOffer | null, sound: SoundToggle): void {
+  /** ready: something can be opened (or taken) right now. */
+  menu(save: SaveData, pic: string, onPlay: () => void, onShop: () => void, chests: { ready: boolean; onOpen: () => void }, daily: { ready: boolean; onOpen: () => void }, heroUp: AdOffer | null, sound: SoundToggle): void {
     const coarse = window.matchMedia('(pointer: coarse)').matches;
     this.show(
       `<div class="panel menu">
@@ -112,9 +124,10 @@ export class Screens {
           <button class="mid-btn" data-act="shop">${icon('arm')} ${t('shop')}</button>
           <button class="mid-btn chests${chests.ready ? ' ready' : ''}" data-act="chests">${icon('chest')} ${t('menu.chests')}</button>
         </div>
+        <button class="gift-btn${daily.ready ? ' ready' : ''}" data-act="daily" aria-label="${t('daily.title')}">${icon('gift')}</button>
         ${coarse ? '' : `<div class="hint">${rich(t('controls.pc'))}</div>`}
       </div>`,
-      { play: onPlay, shop: onShop, chests: chests.onOpen, heroUp: () => heroUp?.onAd() },
+      { play: onPlay, shop: onShop, chests: chests.onOpen, daily: daily.onOpen, heroUp: () => heroUp?.onAd() },
     );
     this.addSoundButton(sound);
   }
@@ -314,11 +327,36 @@ export class Screens {
     const timer = window.setInterval(() => (card.isConnected ? draw() : window.clearInterval(timer)), 1000);
   }
 
+  /** Seven gifts: taken ones ticked, today's one jumps. */
+  daily(d: DailyInfo): void {
+    const cell = (g: DailyGift, i: number) => {
+      const done = i < d.step;
+      const now = i === d.step && d.ready;
+      const what = g.skin
+        ? `<span class="gift-pic">${icon('gift')}</span><b>${t('daily.skin')}</b>`
+        : g.coins
+          ? `<span class="gift-pic"><span class="coin-icon"></span></span><b>+${g.coins}</b>`
+          : `<span class="gift-pic">${icon('plunger')}</span><b>+${g.plungers}</b>`;
+      return `<div class="day${done ? ' done' : ''}${now ? ' now' : ''}${i === d.gifts.length - 1 ? ' last' : ''}"><small>${t('daily.day', { n: i + 1 })}</small>${what}${done ? `<span class="day-check">${icon('check')}</span>` : ''}</div>`;
+    };
+    this.show(
+      `<div class="panel daily">
+        <div class="title">${t('daily.title')}</div>
+        <div class="days">${d.gifts.map(cell).join('')}</div>
+        ${d.ready ? '' : `<div class="daily-wait">${icon('timer')} ${t('daily.tomorrow')}</div>`}
+        <div class="btn-row">
+          ${d.ready ? `<button class="big-btn" data-act="take">${t('daily.take')}</button>${d.ad ? `<button class="ad-btn" data-act="ad">${adLabel(`x${d.ad.mul}`)}</button>` : ''}` : `<button class="mid-btn" data-act="back">${t('back')}</button>`}
+        </div>
+      </div>`,
+      { take: d.onTake, ad: () => d.ad?.onAd(), back: d.onBack },
+    );
+  }
+
   /** The chest on a black screen: tap it, see what was inside. pic: the hero in the new thing. */
-  chest(loot: Loot, pic: string, hooks: { onTap: () => void; onWear: () => void; onOk: () => void }): void {
+  chest(kind: ChestKind, loot: Loot, pic: string, hooks: { onTap: () => void; onWear: () => void; onOk: () => void }): void {
     this.show(
       `<div class="chest-stage">
-        <button class="chest-tap" data-act="tap" aria-label="${t('chest.open')}">${chestPic(loot.kind)}</button>
+        <button class="chest-tap" data-act="tap" aria-label="${t('chest.open')}">${chestPic(kind)}</button>
         <div class="chest-hint">${t('chest.tap')}</div>
       </div>`,
       {
@@ -335,7 +373,8 @@ export class Screens {
     );
   }
 
-  private loot(loot: Loot, pic: string, hooks: { onWear: () => void; onOk: () => void }): void {
+  /** What was inside, with confetti. */
+  loot(loot: Loot, pic: string, hooks: { onWear: () => void; onOk: () => void }): void {
     const bits = Array.from({ length: 26 }, (_, i) => `<i style="--a:${(i * 137) % 360}deg;--r:${32 + ((i * 53) % 30)}vmin;--c:${['#ff5fd2', '#5fe0ff', '#ffe14d', '#7dff9b', '#ff8a1f'][i % 5]}"></i>`).join('');
     const gains = [loot.coins ? `<div class="gain-coins">+${loot.coins} <span class="coin-icon"></span></div>` : '', loot.plungers ? `<div class="gain-coins">+${loot.plungers} ${icon('plunger')}</div>` : ''].join('');
     this.show(

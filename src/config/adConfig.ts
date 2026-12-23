@@ -19,6 +19,8 @@ export interface AdConfig {
   heroUpCooldown: number;
   /** Seconds between "open the chest now" ads. */
   chestCooldown: number;
+  /** The daily gift is multiplied by this (never a skin). */
+  dailyMul: number;
 }
 
 const BASE: AdConfig = {
@@ -29,6 +31,7 @@ const BASE: AdConfig = {
   upsPerStat: 1,
   heroUpCooldown: 600,
   chestCooldown: 180,
+  dailyMul: 2,
 };
 
 export const AD_CONFIG: Record<AdPlatform, AdConfig> = {

@@ -8,8 +8,8 @@ import type { SaveData } from '../platform/save';
  */
 export type ChestKind = 'plain' | 'golden';
 
+/** What the player got, from a chest or as a daily gift. */
 export interface Loot {
-  kind: ChestKind;
   coins: number;
   plungers: number;
   skin?: SkinId;
@@ -31,25 +31,34 @@ export function missingSkins(save: SaveData): SkinId[] {
   return ALL_SKINS.filter((id) => !save.skins.includes(id));
 }
 
+/** Coins for winning the player's next level: gifts are measured in it, so they stay worth taking. */
+export function levelCoins(save: SaveData): number {
+  return BALANCE.levelReward.base + BALANCE.levelReward.perLevel * save.level;
+}
+
+export function addLoot(save: SaveData, loot: Loot): void {
+  save.coins += loot.coins;
+  save.plungers += loot.plungers;
+  if (loot.skin) save.skins.push(loot.skin);
+}
+
 /** Opens a chest: puts what was inside into the save and tells what it was. Null: can't be opened. */
 export function openChest(save: SaveData, kind: ChestKind, now: number, rng: () => number = Math.random): Loot | null {
-  const base = BALANCE.levelReward.base + BALANCE.levelReward.perLevel * save.level;
+  const base = levelCoins(save);
   const coins = (range: readonly [number, number]) => Math.round(base * (range[0] + rng() * (range[1] - range[0])));
   const left = missingSkins(save);
   const pick = () => left[Math.min(left.length - 1, Math.floor(rng() * left.length))];
   let loot: Loot;
   if (kind === 'plain') {
     save.chestAt = now;
-    loot = { kind, coins: coins(C.plain.coins), plungers: rng() < C.plain.plungerChance ? 1 : 0 };
+    loot = { coins: coins(C.plain.coins), plungers: rng() < C.plain.plungerChance ? 1 : 0 };
     if (left.length && rng() < C.plain.skinChance) loot.skin = pick();
   } else {
     if (!canOpenGolden(save)) return null;
     save.plungers -= C.golden.cost;
-    loot = left.length ? { kind, coins: 0, plungers: 0, skin: pick() } : { kind, coins: coins(C.golden.coinsInstead), plungers: 0 };
+    loot = left.length ? { coins: 0, plungers: 0, skin: pick() } : { coins: coins(C.golden.coinsInstead), plungers: 0 };
   }
-  save.coins += loot.coins;
-  save.plungers += loot.plungers;
-  if (loot.skin) save.skins.push(loot.skin);
+  addLoot(save, loot);
   return loot;
 }
 

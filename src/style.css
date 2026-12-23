@@ -293,6 +293,28 @@ body { font-family: 'Trebuchet MS', 'Arial Rounded MT Bold', 'Segoe UI', system-
 .confetti { position: absolute; left: 50%; top: 50%; pointer-events: none; }
 .confetti i { position: absolute; width: 14px; height: 14px; border-radius: 4px; background: var(--c); transform: rotate(var(--a)) translateY(calc(-1 * var(--r))); animation: confetti 1.1s ease-out both; }
 @keyframes confetti { 0% { transform: rotate(var(--a)) translateY(0) scale(0); opacity: 1; } 60% { opacity: 1; } 100% { opacity: 0; transform: rotate(var(--a)) translateY(calc(-1 * var(--r))) scale(1.2); } }
+/* ---------- Daily gifts ---------- */
+.menu .logo { padding: 0 58px; }
+.gift-btn { position: absolute; top: 12px; left: 12px; width: 64px; height: 64px; padding: 0; font-size: 36px; line-height: 1; border: 4px solid #1d1424; border-radius: 18px; background: #ffd9f3; box-shadow: 0 5px 0 #1d1424; cursor: pointer; display: flex; align-items: center; justify-content: center; }
+.gift-btn:active { transform: translateY(4px); box-shadow: 0 1px 0 #1d1424; }
+.gift-btn.ready { background: #ffe14d; }
+.gift-btn.ready .ico { animation: chestHop 0.9s ease-in-out infinite; }
+.panel.daily { width: min(94vw, 560px); padding: 22px 20px 26px; }
+.days { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin: 14px 0 4px; }
+.day { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: space-between; gap: 2px; min-height: 104px; padding: 6px 2px; background: #fff; border: 3px solid #1d1424; border-radius: 16px; font-weight: 900; }
+.day small { font-size: 12px; opacity: 0.65; }
+.day b { font-size: 18px; }
+.day.last { grid-column: span 2; background: linear-gradient(#ffe58a, #ffb9ec); }
+.gift-pic { font-size: 40px; line-height: 1; display: flex; }
+.gift-pic .coin-icon { width: 36px; height: 36px; margin: 2px; }
+.day.last .gift-pic { font-size: 50px; }
+.day.now { background: #ffe14d; box-shadow: 0 0 0 4px #ff9f1c; animation: pulse 0.8s ease-in-out infinite; z-index: 1; }
+.day.done { background: #d8ffe2; }
+.day.done > :not(.day-check) { opacity: 0.35; }
+.day-check { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; font-size: 54px; }
+.daily-wait { font-size: 20px; font-weight: 900; margin-top: 12px; }
+.daily .btn-row { margin-top: 14px; align-items: center; }
+.daily .btn-row > * { margin: 0; }
 @media (max-height: 480px) {
   /* A phone on its side: lower panels, whatever still does not fit scrolls. */
   .panel:not(.shop) { max-height: 94vh; overflow-y: auto; padding: 14px 24px 16px; }
@@ -304,7 +326,10 @@ body { font-family: 'Trebuchet MS', 'Arial Rounded MT Bold', 'Segoe UI', system-
   .menu > .big-btn { grid-row: 2; }
   .menu > .menu-btns { grid-row: 3 / span 2; }
   .menu > .hint { grid-column: 1 / -1; }
-  .menu .logo { font-size: 38px; margin-left: 62px; }
+  .menu .logo { font-size: 38px; padding: 0 0 0 62px; }
+  .menu .gift-btn { left: auto; right: 10px; top: 10px; }
+  .panel.daily { width: min(96vw, 780px); }
+  .days { grid-template-columns: repeat(8, 1fr); margin-top: 8px; }
   .menu .hero-pic { width: 84px; height: 84px; margin: 2px auto; }
   .menu .sound-btn { left: 10px; right: auto; top: 10px; }
   .loot .hero-pic { width: 110px; height: 110px; }

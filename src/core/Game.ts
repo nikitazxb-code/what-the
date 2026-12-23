@@ -18,7 +18,8 @@ import type { PlatformSDK } from '../platform/PlatformSDK';
 import type { SaveData } from '../platform/save';
 import { addXp, levelXp, skillsOpenedAt, stageForLevel, stageHas, xpToNext } from '../entities/player/stages';
 import { slotOf, type Outfit, type SkinId, type TrailId } from '../config/skins';
-import { canOpenGolden, chestWait, openChest, plungersFor, toggleSkin, type ChestKind } from '../progression/chests';
+import { canOpenGolden, chestWait, openChest, plungersFor, toggleSkin, type ChestKind, type Loot } from '../progression/chests';
+import { claimDaily, dailyGifts, dailyReady, dayNumber } from '../progression/daily';
 import { computePlayerStats, isMaxed, statCost, type StatId } from '../progression/stats';
 import { GameRenderer } from '../render/Renderer';
 import { Hud } from '../ui/Hud';
@@ -51,6 +52,8 @@ export class Game {
   private revives = 0;
   /** When the last "open the chest now" ad was watched. */
   private chestAdAt = 0;
+  /** The daily gift has been put in front of the player once; after that only the button. */
+  private dailyShown = false;
   private phase: Phase = 'menu';
   private acc = 0;
   private last = performance.now();
@@ -115,6 +118,8 @@ export class Game {
   private showMenu(): void {
     this.music.play();
     this.newWorld();
+    // Not before the first level is won: a newcomer should see the game, not a calendar.
+    if (!this.dailyShown && this.save.maxLevel > 1 && this.dailyReady()) return this.showDaily();
     this.setPhase('menu');
     this.screens.menu(
       this.save,
@@ -122,12 +127,63 @@ export class Game {
       () => this.start(),
       () => this.showShop(() => this.showMenu()),
       { ready: chestWait(this.save, Date.now()) === 0 || canOpenGolden(this.save), onOpen: () => this.showWardrobe() },
+      { ready: this.dailyReady(), onOpen: () => this.showDaily() },
       this.canHeroUp() ? { onAd: () => void this.heroUp() } : null,
       this.soundToggle(),
     );
   }
 
+  // ---------- daily gift ----------
+
+  private dailyReady(): boolean {
+    return dailyReady(this.save, dayNumber(Date.now()));
+  }
+
+  private showDaily(): void {
+    this.dailyShown = true;
+    this.setPhase('shop');
+    const gifts = dailyGifts(this.save);
+    const mul = this.ads.config.dailyMul;
+    this.screens.daily({
+      gifts,
+      step: this.save.dailyStep,
+      ready: this.dailyReady(),
+      onTake: () => this.takeDaily(1),
+      ad:
+        this.ads.available && !gifts[this.save.dailyStep].skin
+          ? {
+              mul,
+              onAd: async () => {
+                if (await this.watchAd('daily')) this.takeDaily(mul);
+              },
+            }
+          : null,
+      onBack: () => this.showMenu(),
+    });
+  }
+
+  private takeDaily(mul: number): void {
+    const loot = claimDaily(this.save, dayNumber(Date.now()), mul);
+    if (!loot) return this.showMenu();
+    this.store();
+    this.audio.init();
+    this.sfx.chestOpen();
+    this.screens.loot(loot, this.lootPic(loot), {
+      onWear: () => {
+        if (loot.skin) this.wear(loot.skin);
+        this.showMenu();
+      },
+      onOk: () => this.showMenu(),
+    });
+  }
+
   // ---------- chests and skins ----------
+
+  /** The hero in what they have just got. */
+  private lootPic({ skin }: Loot): string {
+    if (!skin) return '';
+    return slotOf(skin) === 'trail' ? trailPic(skin as TrailId) : this.heroPic(PANEL, { ...this.save.outfit, [slotOf(skin)]: skin });
+  }
 
   /** The hero as they look now, for the menus. */
   private heroPic(back: number, outfit: Outfit = this.save.outfit): string {
@@ -176,8 +232,7 @@ export class Game {
     this.audio.init();
     this.sfx.chestShake();
     const { skin } = loot;
-    const pic = !skin ? '' : slotOf(skin) === 'trail' ? trailPic(skin as TrailId) : this.heroPic(PANEL, { ...this.save.outfit, [slotOf(skin)]: skin });
-    this.screens.chest(loot, pic, {
+    this.screens.chest(kind, loot, this.lootPic(loot), {
       onTap: () => this.sfx.chestOpen(),
       onWear: () => {
         if (skin) this.wear(skin);

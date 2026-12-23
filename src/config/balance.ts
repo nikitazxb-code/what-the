@@ -155,6 +155,11 @@ export const BALANCE = {
     perBoss: 5,
     perThreeStars: 1,
   },
+  /** Daily gifts, seven in a row. coins: times the reward of the player's level. coinsInstead: day 7 with every skin found. */
+  daily: {
+    gifts: [{ coins: 1.5 }, { plungers: 1 }, { coins: 2.5 }, { plungers: 2 }, { coins: 4 }, { plungers: 3 }, { skin: true }] as { coins?: number; plungers?: number; skin?: boolean }[],
+    coinsInstead: 10,
+  },
   /** Hero XP: per knockout, extra per flush, for a win (base + per level number). XP to next = nextBase + nextPerLevel * level. */
   xp: { knockout: 5, flush: 3, winBase: 20, winPerLevel: 3, nextBase: 65, nextPerLevel: 40, maxLevel: 60 },
   /** Hero size by stage (ТЗ 3.1 size s): scale = scaleBase + scalePerSize * s, mass multiplier likewise. */

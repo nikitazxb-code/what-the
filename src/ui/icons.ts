@@ -29,6 +29,8 @@ const ICONS = {
   // --- battle
   wave: shape('M2 20V13C4 6 10 3 15 5c3.5 1.5 4 5.5 1 6-2 .3-2.5-1.5-1.5-2.5-3.5-.5-4.5 4-1.5 6 2.5 1.7 6 1.5 9 .5v5z', '#4fb3ff') + line('M5 16c1 1.5 3 1.5 4 .5', '#fff', 1.5),
   foe: shape('M4 13c0-6 3.5-9 8-9s8 3 8 9v7l-2.7-2-2.6 2L12 18l-2.7 2-2.6-2L4 20z', '#9b6bff') + line('M7 8.5l3 1.7M17 8.5l-3 1.7', O, 1.8) + eyes(9, 12.3, 6),
+  gift: '<rect x="3.5" y="10" width="17" height="11.5" rx="1.5" fill="#ff5b6e"/><rect x="2" y="6.5" width="20" height="5" rx="1.5" fill="#ff8a98"/><rect x="10" y="6.5" width="4" height="15" fill="#ffe14d"/>' + shape('M12 6.5C9 6.5 6 5.5 6.5 3.5 7.2 1 11 2.5 12 6.5zM12 6.5c3 0 6-1 5.5-3C16.8 1 13 2.5 12 6.5z', '#ffe14d'),
+  check: line('M4 13l5.5 5.5L20 6.5', O, 7) + line('M4 13l5.5 5.5L20 6.5', '#3ecf6a', 3.6),
   timer: line('M12 1.5v3M9.5 1.5h5M19 5.5l1.5 1.5') + '<circle cx="12" cy="13.5" r="8.5" fill="#fff"/>' + line('M12 9v4.5l3 2', '#ff3d6e', 2.2),
   drop: shape('M12 2c4 5.5 7 8.5 7 12.5a7 7 0 0 1-14 0C5 10.5 8 7.5 12 2z', '#4fc9ff') + line('M8.5 14.5c0 2 1.2 3.3 3 3.6', '#fff'),
   toilet: '<rect x="4" y="2" width="6" height="9" rx="1.5" fill="#fff"/>' + shape('M4 11h16c0 4-2 6.5-5 7.5V22H7v-4c-2-1.5-3-4-3-7z', '#fff') + '<rect x="3" y="9.5" width="18" height="3" rx="1.5" fill="#c9ecff"/>',

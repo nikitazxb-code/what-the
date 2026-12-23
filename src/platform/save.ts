@@ -4,7 +4,7 @@ import { STAT_IDS, defaultStatLevels, type StatId, type StatLevels } from '../pr
 
 /** Versioned save; the platform keeps it (see PlatformSDK). Never break old saves: add migrations. */
 export interface SaveData {
-  saveVersion: 4;
+  saveVersion: 5;
   coins: number;
   /** Level the player plays next. */
   level: number;
@@ -27,10 +27,13 @@ export interface SaveData {
   skins: SkinId[];
   outfit: Outfit;
   chestAt: number;
+  /** Daily gifts: calendar day of the last one taken (see dayNumber) and which of the seven is next (0-6). Added in v5. */
+  dailyDay: number;
+  dailyStep: number;
 }
 
 export function newSave(): SaveData {
-  return { saveVersion: 4, coins: 0, level: 1, maxLevel: 1, stats: defaultStatLevels(), stars: {}, heroLevel: 1, xp: 0, adUps: {}, heroUpAt: 0, muted: false, plungers: 0, skins: [], outfit: {}, chestAt: 0 };
+  return { saveVersion: 5, coins: 0, level: 1, maxLevel: 1, stats: defaultStatLevels(), stars: {}, heroLevel: 1, xp: 0, adUps: {}, heroUpAt: 0, muted: false, plungers: 0, skins: [], outfit: {}, chestAt: 0, dailyDay: 0, dailyStep: 0 };
 }
 
 export function migrate(raw: unknown): SaveData {
@@ -62,7 +65,8 @@ export function migrate(raw: unknown): SaveData {
     const id = r.outfit?.[slot];
     if (id && skins.includes(id) && slotOf(id) === slot) outfit[slot] = id;
   }
-  return { saveVersion: 4, coins: num(r.coins, 0), level, maxLevel, stats, stars, heroLevel, xp: num(r.xp, 0), adUps, heroUpAt: num(r.heroUpAt, 0), muted: r.muted === true, plungers, skins, outfit: outfit as Outfit, chestAt: num(r.chestAt, 0) };
+  // v4 -> v5: daily gifts start from the first.
+  return { saveVersion: 5, coins: num(r.coins, 0), level, maxLevel, stats, stars, heroLevel, xp: num(r.xp, 0), adUps, heroUpAt: num(r.heroUpAt, 0), muted: r.muted === true, plungers, skins, outfit: outfit as Outfit, chestAt: num(r.chestAt, 0), dailyDay: num(r.dailyDay, 0), dailyStep: num(r.dailyStep, 0) % BALANCE.daily.gifts.length };
 }
 
 /** From what the platform stored: JSON text, or an object if its SDK has parsed it. */
